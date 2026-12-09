@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff==0.8.6
+      - run: ruff check scripts tests kit/.agents/hooks --select E,F,W,B --ignore E501
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.10", "3.12", "3.13"]
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Testes
+        run: python -m unittest discover -s tests -v
+      - name: Fumaça — init + doctor + exemplo
+        shell: bash
+        run: |
+          python scripts/alicerce.py init --path "$RUNNER_TEMP/proj" --platforms claude,codex,cursor,copilot,gemini
+          cp -r examples/001-recuperar-senha "$RUNNER_TEMP/proj/specs/"
+          cd "$RUNNER_TEMP/proj"
+          python .agents/bin/alicerce.py validate --all
+          python .agents/bin/alicerce.py trace 001
+          python .agents/bin/alicerce.py doctor

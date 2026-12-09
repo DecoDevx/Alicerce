@@ -1,0 +1,37 @@
+---
+name: sdd-onboard
+description: Adota o SDD em um projeto que já tem código. Mapeia o código (cartographer ou fallback), gera guidelines a partir do que existe, recomenda automações (claude-code-setup) e cria specs de base das funcionalidades atuais. Use quando o repositório já tem código e ainda não tem constitution/guidelines preenchidos, ou quando pedirem "organizar projeto existente", "mapear o código", "adotar SDD aqui".
+---
+# sdd-onboard — projeto existente (brownfield)
+
+Objetivo: chegar ao nível **spec-anchored** — código e specs convivendo — sem reescrever nada.
+
+## Fase 1 — Mapa do código (silenciosa)
+1. Se `docs/CODEBASE_MAP.md` existe e é recente, use-o.
+2. Senão, no Claude Code com o plugin **cartographer**: rode `/cartographer`. Ele gera `docs/CODEBASE_MAP.md`.
+3. Sem cartographer: delegue ao subagente `explorer` (ou faça você) e gere `docs/CODEBASE_MAP.md` com:
+   visão geral (diagrama Mermaid), estrutura de pastas com propósito, pontos de entrada, módulos e
+   dependências entre eles, fluxos principais, onde mexer para cada tipo de mudança, stack detectada.
+   Leia manifestos (package.json, pyproject, pom, go.mod, Dockerfile, CI) antes de abrir código-fonte.
+
+## Fase 2 — Diagnóstico (mostre ao usuário em ≤ 15 linhas)
+Stack, arquitetura aparente, testes existentes (e como rodam), CI, riscos visíveis (segredos no repo,
+dependências velhas, ausência de testes). Pergunte só o que o código não responde.
+
+## Fase 3 — Guidelines descritivos
+Gere `docs/guidelines/*.md` (template `.agents/templates/guideline.md`) **descrevendo o que o código já faz**.
+Onde o código for inconsistente, registre em "Exceções conhecidas" e pergunte qual padrão vale daqui em diante.
+Preencha `memory/constitution.md` (Propósito, Princípios, Stack) e a tabela Sistemas de `memory/state.md`.
+
+## Fase 4 — Automações (Claude Code)
+Com o plugin **claude-code-setup**: peça "recommend automations for this project" e apresente só as
+recomendações compatíveis com o kit (hooks, MCP, subagentes). Instalar exige confirmação.
+Fora do Claude Code: rode `python .agents/bin/alicerce.py ext plan` e mostre o que se aplica.
+
+## Fase 5 — Specs de base (opcional, sob demanda)
+Para cada funcionalidade crítica que o usuário apontar: crie `specs/000-<nome>/spec.md` com
+`status: aprovado`, RFs extraídos do comportamento atual (engenharia reversa) e Gherkin do que já acontece.
+Isso vira a base para mudanças futuras via `sdd-specify` (bump de versão).
+
+## Handoff
+`memory/log.md` + `## Agora` → próximo passo: primeira feature com `sdd` ou `sdd-specify`.

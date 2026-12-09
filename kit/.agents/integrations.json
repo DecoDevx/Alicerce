@@ -1,0 +1,92 @@
+{
+  "_doc": "Catálogo de integrações externas. 'alicerce ext plan' mostra o que instalar; 'ext install' vendoriza skills (git) e grava .alicerce/lock.json com o commit exato. Fixe 'ref' em tag/commit revisado antes de usar em equipe.",
+  "profiles": {
+    "essencial": ["karpathy-guidelines", "humanizer", "cartographer", "claude-code-setup"],
+    "memoria": ["claude-mem"],
+    "economia": ["headroom"],
+    "gateway": ["omniroute"]
+  },
+  "default_profiles": ["essencial"],
+  "integrations": {
+    "karpathy-guidelines": {
+      "kind": "skill+plugin",
+      "purpose": "Quatro princípios contra os erros típicos de LLM ao programar (pensar antes, simplicidade, mudança cirúrgica, objetivo verificável).",
+      "used_by": ["todas as skills de implementação", "rules/principios.md (versão curta embutida)"],
+      "repo": "https://github.com/forrestchang/andrej-karpathy-skills",
+      "ref": "main",
+      "vendor": {"from": "skills/karpathy-guidelines", "to": ".agents/skills/karpathy-guidelines"},
+      "claude": {
+        "marketplace": {"name": "karpathy-skills", "repo": "forrestchang/andrej-karpathy-skills"},
+        "plugin": "andrej-karpathy-skills@karpathy-skills",
+        "commands": ["/plugin marketplace add forrestchang/andrej-karpathy-skills", "/plugin install andrej-karpathy-skills@karpathy-skills"]
+      },
+      "risk": "baixo — só instruções em Markdown",
+      "notes": "O repositório também é espelhado em multica-ai/andrej-karpathy-skills."
+    },
+    "humanizer": {
+      "kind": "skill",
+      "purpose": "Remove marcas de texto gerado por IA de documentação e textos para humanos.",
+      "used_by": ["sdd-docs", "sdd-specify (seções narrativas)", "rules/comportamento.md"],
+      "repo": "https://github.com/blader/humanizer",
+      "ref": "main",
+      "vendor": {"from": ".", "files": ["SKILL.md"], "to": ".agents/skills/humanizer"},
+      "claude": {"commands": []},
+      "risk": "baixo — só instruções em Markdown",
+      "notes": "Alternativa: npx skills add blader/humanizer"
+    },
+    "cartographer": {
+      "kind": "plugin",
+      "purpose": "Mapeia o código com subagentes paralelos e gera docs/CODEBASE_MAP.md.",
+      "used_by": ["sdd-onboard", "sdd-migrate", "sdd-plan (localizar onde a mudança entra)"],
+      "repo": "https://github.com/kingbootoshi/cartographer",
+      "ref": "main",
+      "claude": {"commands": ["/plugin marketplace add kingbootoshi/cartographer", "/plugin install cartographer"]},
+      "other_platforms": "Fallback embutido em sdd-onboard (mapa manual com o mesmo formato).",
+      "risk": "baixo — roda localmente; consome tokens proporcionais ao tamanho do repositório",
+      "notes": "Requer Python (scanner com tiktoken). Rode após mudanças estruturais grandes, não a cada commit."
+    },
+    "claude-code-setup": {
+      "kind": "plugin",
+      "purpose": "Analisa o repositório e recomenda hooks, skills, MCP e subagentes para o Claude Code (somente leitura).",
+      "used_by": ["sdd-onboard", "alicerce doctor"],
+      "claude": {
+        "plugin": "claude-code-setup@claude-plugins-official",
+        "commands": ["/plugin install claude-code-setup@claude-plugins-official"]
+      },
+      "other_platforms": "Não se aplica.",
+      "risk": "baixo — plugin oficial da Anthropic, não altera arquivos"
+    },
+    "claude-mem": {
+      "kind": "plugin",
+      "purpose": "Memória entre sessões: captura o que o agente fez, comprime e reinjeta em sessões futuras.",
+      "used_by": ["complemento de memory/state.md (não substitui)"],
+      "repo": "https://github.com/thedotmack/claude-mem",
+      "claude": {"commands": ["/plugin marketplace add thedotmack/claude-mem", "/plugin install claude-mem"]},
+      "other_platforms": "npx claude-mem install --ide <opencode|antigravity|...>",
+      "risk": "médio — observa todas as chamadas de ferramenta; confira se o armazenamento é local antes de usar em código de cliente",
+      "notes": "Não use 'npm install -g claude-mem' (instala só a biblioteca). Não combine com 'headroom --memory'."
+    },
+    "headroom": {
+      "kind": "tool",
+      "purpose": "Camada local de compressão de contexto (proxy) — reduz tokens de saídas de ferramenta, logs e buscas.",
+      "used_by": ["sessões longas de exploração e depuração"],
+      "repo": "https://github.com/chopratejas/headroom",
+      "install": ["pip install \"headroom-ai[all]\""],
+      "run": ["headroom wrap claude", "headroom perf"],
+      "other_platforms": "headroom wrap codex|cursor|aider|copilot ou 'headroom proxy --port 8787' para qualquer cliente compatível.",
+      "risk": "médio — compressão ML pode alterar texto; o wrap pode registrar servidor de memória de código no escopo do usuário (use --code-memory none para evitar)",
+      "notes": "Escolha UM compressor: headroom OU a compressão do OmniRoute, nunca os dois."
+    },
+    "omniroute": {
+      "kind": "tool",
+      "purpose": "Gateway local compatível com OpenAI/Anthropic: um endpoint para vários provedores, com fallback e roteamento por custo.",
+      "used_by": ["roteamento de modelos para tarefas baratas, continuidade quando a cota acaba"],
+      "repo": "https://github.com/diegosouzapw/OmniRoute",
+      "install": ["npm i -g omniroute"],
+      "min_version": "3.8.52",
+      "run": ["omniroute  # sobe em http://localhost:20128"],
+      "risk": "alto — teve RCE crítica (CVE-2026-88062, < 3.8.49) e falhas de autenticação (< 3.8.52). Use ≥ 3.8.52, só em localhost, login obrigatório ligado, nunca exposto em rede. Provedores gratuitos podem reter o código enviado: não use com código de cliente sem autorização.",
+      "notes": "Opcional e desligado por padrão."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+# segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+# Claude Code — configurações pessoais
+.claude/settings.local.json
+# alicerce
+.alicerce/cache/
+*.alicerce-new
+.test-logs/
+__pycache__/
