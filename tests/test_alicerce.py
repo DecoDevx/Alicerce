@@ -196,6 +196,9 @@ class TestUpdate(Base):
         for name in ("principios.md", "seguranca.md"):
             f = kit2 / "kit/.agents/rules" / name
             f.write_text(f.read_text() + "\n- regra nova\n")
+        # checkout no Windows (CRLF) não pode virar conflito
+        for f in (kit2 / "kit").rglob("*.md"):
+            f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
         # usuário alterou uma delas
         local = p / ".agents/rules/seguranca.md"
         local.write_text(local.read_text() + "\n- regra da casa\n")
@@ -205,7 +208,10 @@ class TestUpdate(Base):
         self.assertIn("regra nova", (p / ".agents/rules/principios.md").read_text())
         self.assertIn("regra da casa", local.read_text())
         self.assertTrue(Path(str(local) + ".alicerce-new").is_file())
-        self.assertNotIn("AGENTS.md", out.split("conflitos")[-1] if "conflitos" in out else "")
+        conflitos = out.split("conflitos")[-1] if "conflitos" in out else ""
+        self.assertIn("seguranca.md", conflitos)
+        self.assertNotIn("principios.md", conflitos)
+        self.assertNotIn("AGENTS.md", conflitos)
         self.assertEqual(json.loads((p / ".alicerce/manifest.json").read_text())["kit_version"], "1.1.0")
 
 

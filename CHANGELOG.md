@@ -2,6 +2,12 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.0.1] — 2026-12-09
+### Corrigido
+- `update` no Windows marcava `AGENTS.md` como conflito: o hash agora ignora CRLF/LF.
+### Adicionado
+- `.gitattributes` com `eol=lf` no repositório e nos projetos (mesclado se já existir).
+
 ## [1.0.0] — 2026-12-09
 ### Adicionado
 - Três trilhas SDD (rápida, padrão, completa) e roteador `sdd`.

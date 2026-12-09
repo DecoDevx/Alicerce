@@ -1,0 +1,4 @@
+# Quebra de linha LF em todo SO: hashes do kit iguais em Windows, macOS e Linux
+* text=auto eol=lf
+*.zip binary
+*.png binary

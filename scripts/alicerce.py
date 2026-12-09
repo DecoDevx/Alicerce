@@ -35,7 +35,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -676,7 +676,8 @@ def merge_marked(existing: str, ours: str) -> str:
 
 
 def normalized(rs: str, data: bytes) -> bytes:
-    """Hash estável: ignora o índice de skills gerado pelo sync dentro do AGENTS.md."""
+    """Hash estável: ignora CRLF/LF (checkout no Windows) e o índice de skills gerado no AGENTS.md."""
+    data = data.replace(b"\r\n", b"\n")
     if rs != "AGENTS.md":
         return data
     return replace_block(data.decode("utf-8"), SKILLS_START, SKILLS_END, "").encode("utf-8")
@@ -710,7 +711,7 @@ def install_tree(kit: Path, root: Path, ctx: dict, manifest: dict, mode: str) ->
             new_hashes[rs] = "marked"
             summary["mesclados"].append(rs)
             continue
-        if rs == ".gitignore" and dst.exists():
+        if rs in (".gitignore", ".gitattributes") and dst.exists():
             cur = read(dst).splitlines()
             add = [ln for ln in data.decode().splitlines() if ln and ln not in cur]
             if add:
