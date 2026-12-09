@@ -1,45 +1,34 @@
 #!/usr/bin/env python3
-"""Hook SessionStart: injeta só a seção '## Agora' de memory/state.md (economia de tokens).
+"""Hook SessionStart: injeta só a seção '## Agora' de memory/state.md e nomeia a sessão.
 
-Saída em texto puro vira contexto da sessão. Limita o tamanho para não inflar o contexto.
+- Contexto: no máximo 20 linhas (economia de tokens; vale também depois de /clear e compactação).
+- Título: "SDD · <feature> · <etapa>", só em sessão nova/retomada/derivada e sem apagar /rename.
 """
 
-import os
 import sys
-from pathlib import Path
 
-MAX_LINES = 20
-
-
-def agora(state: Path) -> str:
-    lines, inside = [], False
-    for line in state.read_text(encoding="utf-8").splitlines():
-        if line.startswith("## "):
-            if inside:
-                break
-            inside = line.strip() == "## Agora"
-            continue
-        if inside and line.strip():
-            lines.append(line)
-    if len(lines) > MAX_LINES:
-        lines = lines[:MAX_LINES] + [f"- (seção Agora tem {len(lines)} linhas; resuma para ≤ 15)"]
-    return "\n".join(lines)
+from _estado import MAX_AGORA, agora_lines, emit, may_set_title, project_root, read_event, session_title
 
 
 def main() -> int:
-    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())
-    state = root / "memory" / "state.md"
-    if not state.exists():
-        return 0
+    event = read_event()
     try:
-        body = agora(state)
+        root = project_root(event)
+        lines = agora_lines(root)
     except Exception:
         return 0
-    if body:
-        if hasattr(sys.stdout, "reconfigure"):
-            sys.stdout.reconfigure(encoding="utf-8")
-        print("Estado SDD do projeto (memory/state.md › Agora):\n" + body)
-        print("Use a skill `sdd` se não houver tarefa definida.")
+    if not lines:
+        return 0
+    if len(lines) > MAX_AGORA:
+        lines = lines[:MAX_AGORA] + [f"- (seção Agora tem {len(lines)} linhas; resuma para ≤ 15)"]
+    context = ("Estado SDD do projeto (memory/state.md › Agora):\n" + "\n".join(lines) +
+               "\nUse a skill `sdd` se não houver tarefa definida. Uma etapa por sessão (skill `sdd-sessao`).")
+    out = {"hookEventName": "SessionStart", "additionalContext": context}
+    if event.get("source", "startup") in ("startup", "resume", "fork"):
+        title = session_title(root)
+        if may_set_title(event, title):
+            out["sessionTitle"] = title
+    emit({"hookSpecificOutput": out})
     return 0
 
 

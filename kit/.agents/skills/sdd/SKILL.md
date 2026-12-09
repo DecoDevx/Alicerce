@@ -30,3 +30,4 @@ completa: specify → clarify → plan (+canvas) → tasks → analyze → imple
 
 ## Saída
 Uma linha: situação atual + próximo comando sugerido. Se o usuário já deu a tarefa, execute a etapa.
+Ao concluir qualquer etapa, feche com o checkpoint da skill `sdd-sessao`.

@@ -14,6 +14,8 @@ Comandos:
   approve   marca artefato como aprovado (checa validação e aprovação dos artefatos de origem)
   bump      sobe a versão de um artefato e mostra o que ficou desatualizado
   log       registra etapa concluída em memory/log.md
+  agora     mostra ou atualiza a seção "Agora" de memory/state.md (checkpoint de sessão)
+  handoff   gera o texto de retomada para uma sessão nova (qualquer IA)
   doctor    diagnóstico de saúde do kit no projeto
   costs     consumo de tokens do Claude Code neste projeto → memory/costs.md
   ext       integrações externas: list | plan | install | verify
@@ -35,7 +37,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -522,6 +524,93 @@ def cmd_log(args) -> int:
     return 0
 
 
+AGORA_FIELDS = {"etapa": "Etapa", "proximo": "Próximo passo", "feature": "Feature ativa", "bloqueio": "Bloqueios"}
+
+
+def cmd_agora(args) -> int:
+    root = find_root()
+    state = root / "memory/state.md"
+    if not state.is_file():
+        print("memory/state.md não encontrado")
+        return 1
+    lines = read(state).splitlines()
+    try:
+        start = lines.index("## Agora")
+    except ValueError:
+        lines[1:1] = ["", "## Agora"]
+        start = 2
+    end = start + 1
+    while end < len(lines) and not lines[end].startswith("## "):
+        end += 1
+    changes = {AGORA_FIELDS[k]: v for k, v in vars(args).items() if k in AGORA_FIELDS and v is not None}
+    if args.nota:
+        changes["Nota"] = args.nota
+    for label, value in changes.items():
+        value = value.strip() or "—"
+        idx = next((i for i in range(start + 1, end) if lines[i].startswith(f"- {label}:")), None)
+        if idx is None:
+            last = max((i for i in range(start + 1, end) if lines[i].startswith("- ")), default=start)
+            lines.insert(last + 1, f"- {label}: {value}")
+            end += 1
+        else:
+            lines[idx] = f"- {label}: {value}"
+    if changes:
+        stamp = next((i for i in range(start + 1, end) if lines[i].startswith("- Atualizado:")), None)
+        entry = f"- Atualizado: {dt.datetime.now().strftime('%Y-%m-%d %H:%M')}"
+        if stamp is None:
+            lines.insert(start + 1, entry)
+        else:
+            lines[stamp] = entry
+        write(state, "\n".join(lines) + "\n")
+    body = section_text(read(state), "## Agora").strip()
+    print(body)
+    n = len([ln for ln in body.splitlines() if ln.strip()])
+    if n > 15:
+        print(f"! Agora com {n} linhas: mova o que é histórico para memory/log.md")
+    return 0
+
+
+def cmd_handoff(args) -> int:
+    root = find_root()
+    state = root / "memory/state.md"
+    agora = section_text(read(state), "## Agora").strip() if state.is_file() else "—"
+    feature = next((ln.split(":", 1)[1].strip() for ln in agora.splitlines() if ln.startswith("- Feature ativa:")), "")
+    out = [f"# Retomada — {root.name}", "",
+           "Projeto com SDD (kit Alicerce). Leia `AGENTS.md` e siga as regras de `.agents/rules/`.",
+           "Não releia o histórico; continue do estado abaixo.", "", "## Agora", agora]
+    if feature and feature not in ("—", "-"):
+        try:
+            folder = feature_dir(root, feature)
+        except SystemExit:
+            folder = None
+        if folder:
+            out += ["", f"## Artefatos de {folder.name}"]
+            for art in artifacts_in(folder):
+                fm = parse_fm(read(art))
+                out.append(f"- `{art.relative_to(root).as_posix()}` — v{fm.get('versao', '?')} {fm.get('status', '?')}")
+            tasks = folder / "tasks.md"
+            if tasks.is_file():
+                pend = []
+                for tid, content in blocks(body_of(read(tasks)), r"^### (T-\d{3}\b.*)$").items():
+                    st = re.search(r"\*\*Status:\*\*\s*(.+)", content)
+                    if not st or "feita" not in st.group(1).lower():
+                        pend.append(f"- {tid.strip()}")
+                if pend:
+                    out += ["", "## Tasks pendentes", *pend[:8]]
+    log = root / "memory/log.md"
+    if log.is_file():
+        recent = [ln for ln in read(log).splitlines() if ln.startswith("- ")][:3]
+        if recent:
+            out += ["", "## Últimas etapas", *recent]
+    text = "\n".join(out) + "\n"
+    if args.arquivo:
+        write(root / args.arquivo, text)
+        print(f"{args.arquivo} — texto de retomada salvo")
+    else:
+        print(text)
+    return 0
+
+
 # ───────────────────────── sync (plataformas) ─────────────────────────
 
 def skill_meta(skill_md: Path) -> dict:
@@ -565,11 +654,17 @@ def claude_settings(root: Path, manifest: dict) -> None:
             {"matcher": "Write|Edit|MultiEdit", "hooks": [hook("guard_secrets.py")]},
         ],
         "SessionStart": [{"hooks": [hook("session_start.py")]}],
+        "UserPromptSubmit": [{"hooks": [hook("prompt_title.py")]}],
+        "PreCompact": [{"hooks": [hook("pre_compact.py")]}],
+        "Stop": [{"hooks": [hook("stop_guard.py")]}],
     }
     hooks = data.setdefault("hooks", {})
     for event, groups in ours.items():
         kept = [g for g in hooks.get(event, []) if not any(".agents/hooks/" in h.get("command", "") for h in g.get("hooks", []))]
         hooks[event] = kept + groups
+    if "statusLine" not in data:
+        data["statusLine"] = {"type": "command",
+                              "command": f'{py} "${{CLAUDE_PROJECT_DIR:-.}}/.agents/hooks/statusline.py"'}
     perms = data.setdefault("permissions", {})
     defaults = {
         "allow": [f"Bash({py} .agents/bin/alicerce.py *)", "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)"],
@@ -830,7 +925,11 @@ def cmd_update(args) -> int:
         manifest["kit_version"] = new_version
         manifest["updated_at"] = today()
         dump_json(root / MANIFEST, manifest)
-        cmd_sync(root=root, quiet=True)
+        # sync com o CLI recém-instalado (o processo atual ainda roda o código antigo)
+        res = subprocess.run([sys.executable, str(root / ".agents/bin/alicerce.py"), "sync"], cwd=root,
+                             capture_output=True, text=True)
+        if res.returncode != 0:
+            print(f"! sync falhou; rode manualmente 'alicerce sync'\n{res.stderr.strip()}")
         print_summary(summary)
         changelog = kit.parent / "CHANGELOG.md"
         if changelog.is_file():
@@ -1223,6 +1322,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("etapa")
     s.add_argument("resultado", nargs="+")
     s.set_defaults(fn=cmd_log)
+
+    s = sub.add_parser("agora", help="mostra ou atualiza a seção Agora do estado")
+    s.add_argument("--etapa")
+    s.add_argument("--proximo", help="próximo passo")
+    s.add_argument("--feature", help="feature ativa (use '—' para nenhuma)")
+    s.add_argument("--bloqueio")
+    s.add_argument("--nota", help="observação curta para a próxima sessão")
+    s.set_defaults(fn=cmd_agora)
+
+    s = sub.add_parser("handoff", help="texto de retomada para uma sessão nova")
+    s.add_argument("--arquivo", help="salvar em arquivo (ex.: .alicerce/cache/handoff.md) em vez de imprimir")
+    s.set_defaults(fn=cmd_handoff)
 
     s = sub.add_parser("doctor", help="diagnóstico")
     s.set_defaults(fn=cmd_doctor)

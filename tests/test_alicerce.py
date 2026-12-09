@@ -290,8 +290,104 @@ class TestHooks(unittest.TestCase):
             (Path(d) / "memory").mkdir()
             (Path(d) / "memory/state.md").write_text("# E\n\n## Agora\n- Etapa: plan\n\n## Features\n| x |\n")
             code, out = hook("session_start.py", {"hook_event_name": "SessionStart"}, {"CLAUDE_PROJECT_DIR": d})
+            out = json.loads(out)["hookSpecificOutput"]["additionalContext"]
             self.assertIn("- Etapa: plan", out)
             self.assertNotIn("Features", out)
+
+
+class TestSessao(Base):
+    STATE = "# E\n\n## Agora\n- Etapa: plan (v1)\n- Feature ativa: 001-login\n\n## Features\n| x |\n"
+
+    def project(self):
+        d = self.tmp / "s"
+        (d / "memory").mkdir(parents=True)
+        (d / "memory/state.md").write_text(self.STATE, encoding="utf-8")
+        return d
+
+    def run_hook(self, name, event, root):
+        code, out = hook(name, event, {"CLAUDE_PROJECT_DIR": str(root)})
+        self.assertEqual(code, 0)
+        return json.loads(out) if out.strip().startswith("{") else out
+
+    def test_session_title_and_context(self):
+        d = self.project()
+        out = self.run_hook("session_start.py", {"hook_event_name": "SessionStart", "source": "startup"}, d)
+        hs = out["hookSpecificOutput"]
+        self.assertEqual(hs["sessionTitle"], "SDD · 001-login · plan")
+        self.assertIn("- Etapa: plan (v1)", hs["additionalContext"])
+        self.assertNotIn("Features", hs["additionalContext"])
+        # depois de compactar: contexto sim, título não
+        out = self.run_hook("session_start.py", {"source": "compact"}, d)
+        self.assertNotIn("sessionTitle", out["hookSpecificOutput"])
+        # título escolhido pela pessoa é preservado
+        out = self.run_hook("session_start.py", {"source": "resume", "session_title": "minha sessão"}, d)
+        self.assertNotIn("sessionTitle", out["hookSpecificOutput"])
+
+    def test_prompt_title_only_when_changed(self):
+        d = self.project()
+        self.assertEqual(self.run_hook("prompt_title.py", {"session_title": "SDD · 001-login · plan"}, d), "")
+        out = self.run_hook("prompt_title.py", {"session_title": "SDD · 001-login · specify"}, d)
+        self.assertEqual(out["hookSpecificOutput"]["sessionTitle"], "SDD · 001-login · plan")
+        self.assertEqual(self.run_hook("prompt_title.py", {"session_title": "outro nome"}, d), "")
+
+    def test_pre_compact_instructions(self):
+        d = self.project()
+        out = self.run_hook("pre_compact.py", {"trigger": "manual", "custom_instructions": "foque no T-002"}, d)
+        self.assertIn("PRESERVE", out)
+        self.assertIn("- Feature ativa: 001-login", out)
+        self.assertIn("foque no T-002", out)
+
+    def test_stop_guard_nudges_once(self):
+        d = self.project()
+        os.utime(d / "memory/state.md", (1_000_000, 1_000_000))
+        (d / "specs/001-login").mkdir(parents=True)
+        (d / "specs/001-login/plan.md").write_text("x", encoding="utf-8")
+        out = self.run_hook("stop_guard.py", {"stop_hook_active": False}, d)
+        self.assertIn("plan.md", out["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.run_hook("stop_guard.py", {"stop_hook_active": False}, d), "")
+        self.assertEqual(self.run_hook("stop_guard.py", {"stop_hook_active": True}, d), "")
+        (d / "memory/state.md").write_text(self.STATE, encoding="utf-8")
+        (d / ".alicerce/cache/stop_guard").unlink()
+        self.assertEqual(self.run_hook("stop_guard.py", {}, d), "")
+
+    def test_statusline(self):
+        d = self.project()
+        out = self.run_hook("statusline.py", {"workspace": {"project_dir": str(d)},
+                                              "context_window": {"used_percentage": 72.4},
+                                              "cost": {"total_cost_usd": 0.4}}, d)
+        self.assertIn("SDD 001-login · plan", out)
+        self.assertIn("ctx 72%", out)
+        self.assertIn("checkpoint", out)
+        self.assertIn("US$ 0.40", out)
+
+    def test_agora_and_handoff(self):
+        p = self.init()
+        shutil.copytree(EXAMPLE, p / "specs/001-recuperar-senha")
+        code, out = cli("agora", "--feature", "001-recuperar-senha", "--etapa", "implement",
+                        "--proximo", "T-002", "--nota", "rate limit no middleware", cwd=p)
+        self.assertEqual(code, 0, out)
+        agora = alicerce.section_text((p / "memory/state.md").read_text(encoding="utf-8"), "## Agora")
+        self.assertIn("- Próximo passo: T-002", agora)
+        self.assertIn("- Nota: rate limit no middleware", agora)
+        self.assertIn("- Atualizado:", agora)
+        self.assertEqual(agora.count("- Etapa:"), 1)
+        code, out = cli("handoff", cwd=p)
+        self.assertEqual(code, 0)
+        self.assertIn("specs/001-recuperar-senha/plan.md` — v1 aprovado", out)
+        self.assertIn("T-003", out)
+        self.assertIn("## Últimas etapas", out)
+
+    def test_settings_have_session_hooks(self):
+        p = self.init()
+        data = json.loads((p / ".claude/settings.json").read_text(encoding="utf-8"))
+        for ev in ("UserPromptSubmit", "PreCompact", "Stop"):
+            self.assertIn(ev, data["hooks"])
+        self.assertIn("statusline.py", data["statusLine"]["command"])
+        data["statusLine"] = {"type": "command", "command": "minha-linha.sh"}
+        (p / ".claude/settings.json").write_text(json.dumps(data), encoding="utf-8")
+        cli("sync", cwd=p)
+        data = json.loads((p / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["statusLine"]["command"], "minha-linha.sh")
 
 
 class TestCosts(Base):

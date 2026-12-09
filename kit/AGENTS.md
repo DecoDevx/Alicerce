@@ -36,5 +36,5 @@ Definidos em `.agents/agents/`. Use-os para trabalho isolado (exploração ampla
 mantendo o contexto principal limpo.
 
 ## Ferramentas do kit
-`python .agents/bin/alicerce.py <comando>` — `new`, `validate`, `trace`, `doctor`, `sync`, `costs`, `ext`.
-Rode `validate` e `trace` antes de declarar uma etapa concluída.
+`python .agents/bin/alicerce.py <comando>` — `new`, `validate`, `trace`, `agora`, `handoff`, `log`, `doctor`, `sync`, `costs`, `ext`.
+Rode `validate` e `trace` antes de declarar uma etapa concluída. Ao fechar etapa: checkpoint (`sdd-sessao`).

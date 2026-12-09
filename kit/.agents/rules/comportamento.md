@@ -18,6 +18,10 @@
 - Salve artefatos longos por seção (protege contra estouro de contexto).
 - `memory/state.md` → seção `## Agora` com no máximo 15 linhas. Histórico vai para `memory/log.md`.
 
+## Sessão (skill `sdd-sessao`)
+- Uma etapa por sessão; não misture features no mesmo chat.
+- Ao fechar etapa/task ou com contexto ≥ 70%: checkpoint (`alicerce agora` + `alicerce log`), depois sessão limpa.
+
 ## Memória do projeto
 - `memory/constitution.md` — princípios estáveis. Muda raramente.
 - `memory/state.md` — onde estamos. Atualize ao fim de cada etapa.

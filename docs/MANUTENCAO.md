@@ -25,6 +25,17 @@ python3 .agents/bin/alicerce.py doctor
 - `memory/`, `docs/` e `specs/` nunca são tocados.
 - O `update` roda `sync` no fim.
 
+### Projeto com trabalho em andamento
+
+O update só mexe em `.agents/`, `.claude/`, `AGENTS.md`/`CLAUDE.md` (bloco do kit) e na própria CLI.
+Specs, memória e código ficam intactos. Para não atrapalhar o que está em curso:
+
+1. Termine a task atual e faça o checkpoint (`alicerce agora` + `alicerce log`).
+2. Numa sessão curta (ou no terminal), rode o `update` numa branch, revise e faça merge do PR.
+   Vindo da 1.0.x, rode também `alicerce sync` uma vez depois do update.
+3. Abra sessão nova. Hooks e permissões já valem na sessão aberta (o Claude Code recarrega o
+   `settings.json`), mas skills novas e o título automático aparecem a partir da próxima sessão.
+
 Prefira customizar **acrescentando** (nova regra em arquivo próprio, nova skill com nome próprio) a editar
 arquivos do kit. Menos conflito em todo update.
 

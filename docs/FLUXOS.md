@@ -71,6 +71,25 @@ baseado_em: [spec@3]
 Mudou a spec? `alicerce bump specs/001-x/spec.md` → versão 4, volta a `rascunho`, e o CLI avisa que
 `plan.md` e `tasks.md` ficaram desatualizados. `validate` e o CI falham até que sejam revisados.
 
+## Sessões (organização da própria IA)
+
+O trabalho vive nos arquivos; o chat é descartável. Cada etapa roda numa sessão própria:
+
+```
+sessão nova ──► hook injeta "Agora" + nomeia "SDD · 001-login · plan"
+   │  trabalho da etapa (status line mostra % de contexto)
+   │  ≥ 70% de contexto ou etapa concluída
+   ▼
+checkpoint: alicerce agora --etapa … --proximo …  +  alicerce log …
+   ▼
+/clear ou sessão nova ──► retoma do "Próximo passo" sem reler a conversa
+```
+
+- Compactação automática não perde o fio: o hook `pre_compact.py` diz ao resumo o que manter.
+- Esqueceu o checkpoint? O hook `stop_guard.py` lembra uma vez quando uma spec mudou depois do último registro.
+- Outra IA ou chat sem hooks: `alicerce handoff` gera o texto de retomada.
+- Tasks paralelas (`∥`): uma sessão por task, cada uma no seu worktree.
+
 ## Quem faz o quê
 
 | Papel | Etapas | Subagente de apoio |

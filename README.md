@@ -30,6 +30,7 @@ O Alicerce resolve também o que costuma travar a adoção:
 | Pesado demais para tarefa pequena | Três trilhas: rápida (um arquivo), padrão e completa |
 | Spec e código se separam com o tempo | `sdd-sync`, versões nos artefatos e detecção de artefato desatualizado |
 | Gasta muito token | Contexto sempre carregado com menos de 2 mil palavras, skills sob demanda, estado injetado em 15 linhas, subagentes baratos para exploração |
+| Chats longos e bagunçados, contexto estourando | `sdd-sessao`: uma etapa por sessão, sessão nomeada pela feature, checkpoint + `/clear`, compactação guiada, status line com % de contexto |
 | Cada IA tem um formato | Fonte única em `.agents/`; `sync` gera `.claude/`, `.cursor/`, `GEMINI.md` e Copilot |
 | Atualizar o kit quebra customizações | `update` com hash por arquivo: o que você mudou nunca é sobrescrito |
 | Skills de terceiros mudam sem aviso | `ext install` grava commit e hash em lockfile; `ext verify` e o CI acusam diferença |
@@ -64,10 +65,10 @@ meu-projeto/
 ├── CLAUDE.md              # importa AGENTS.md e regras; extras do Claude Code
 ├── .agents/               # FONTE CANÔNICA (edite aqui)
 │   ├── rules/             # princípios, comportamento/tokens, segurança — sempre ativos
-│   ├── skills/            # 15 skills sdd-* + skills externas vendorizadas
+│   ├── skills/            # 16 skills sdd-* + skills externas vendorizadas
 │   ├── agents/            # 8 subagentes (explorer, architect, security, qa…)
 │   ├── templates/         # spec, plan, tasks, canvas, quick, review, decision… + rules.json
-│   ├── hooks/             # guarda de comandos, guarda de segredos, injeção de estado
+│   ├── hooks/             # segurança, estado da sessão, título, compactação, checkpoint, status line
 │   ├── integrations.json  # catálogo de plugins/skills externos com risco e comandos
 │   └── bin/alicerce.py    # CLI (cópia do kit)
 ├── .claude/               # GERADO por `sync`: skills, agents, settings.json (hooks, permissões, plugins)
@@ -109,6 +110,7 @@ estão resumidos em `rules/principios.md`, então o kit continua funcionando sem
 | `trace <N> [--code src]` | RF → plano → tasks (→ código/testes) |
 | `approve` / `bump` | aprova artefato (checa origem) / nova versão e aviso do que ficou desatualizado |
 | `log` | registra etapa em `memory/log.md` |
+| `agora` / `handoff` | checkpoint da sessão / texto de retomada para sessão nova ou outra IA |
 | `doctor` | saúde do kit: espelhos, estado, lock, versões de ferramentas |
 | `costs` | tokens do Claude Code por dia e modelo, com % de cache |
 | `ext list\|plan\|install\|verify` | integrações externas |

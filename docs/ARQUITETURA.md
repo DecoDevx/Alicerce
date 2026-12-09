@@ -45,6 +45,9 @@ costuma ser desligado, e aí não protege nada.
 | Exploração com subagente `haiku`; revisões com `sonnet`; `opus` só para arquitetura | `.agents/agents/` |
 | Proibido despejar código, artefato ou saída bruta no chat | `comportamento.md` |
 | Mapa do código pronto em vez de `grep`/`cat` repetidos | cartographer |
+| Uma etapa por sessão; checkpoint (`alicerce agora`) e `/clear` em vez de chat infinito | `sdd-sessao` |
+| Compactação guiada: o resumo mantém IDs, decisões, arquivos e próximo passo e descarta saídas brutas | `hooks/pre_compact.py` |
+| Status line com % de contexto: a pessoa vê a hora de fechar a etapa | `hooks/statusline.py` |
 | Medir antes de otimizar: `alicerce costs` mostra % de cache por dia/modelo | CLI |
 | Opcional: compressão (headroom) e roteamento por custo (OmniRoute) | perfis `economia`/`gateway` |
 
