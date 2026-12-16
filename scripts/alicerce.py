@@ -39,7 +39,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -64,6 +64,7 @@ DEFAULT_CONFIG = {
                "livres": ["specs/**", "docs/**", "memory/**", ".agents/**", ".claude/**", ".alicerce/**",
                           ".github/**", ".vscode/**", "*.md", "*.txt"]},
     "agora_max_caracteres": 1500,
+    "regras_completas": None,     # None = sim no modo kit, não no adaptado (o projeto já tem as dele)
 }
 MARKER_START = "<!-- alicerce:start -->"
 MARKER_END = "<!-- alicerce:end -->"
@@ -978,7 +979,13 @@ def render_claude_rules(root: Path, cfg: dict, manifest: dict) -> tuple[str, str
         "- Busca ampla no código → subagente `explorer`; revisão independente → `spec-reviewer`.",
         "- Use Plan Mode para planejar; saia dele só com a spec aprovada.",
     ]
-    for name in ("principios.md", "comportamento.md", "seguranca.md"):
+    full = cfg.get("regras_completas")
+    if full is None:
+        full = cfg.get("modo") != "adaptado"
+    if not full:
+        parts += ["", "Regras de engenharia, comportamento e segurança: as do projeto (CLAUDE.md, constituição). "
+                  "As do kit ficam em `.agents/rules/` para consulta."]
+    for name in ("principios.md", "comportamento.md", "seguranca.md") if full else ():
         src = rules_dir / name
         if src.is_file():
             body = strip_title(read(src))

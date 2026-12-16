@@ -456,6 +456,8 @@ class TestV12(Base):
         rules = (p / ".claude/rules/alicerce.md").read_text(encoding="utf-8")
         self.assertIn("modo adaptado", rules)
         self.assertIn("`/especificar`", rules)
+        self.assertNotIn("Mudanças cirúrgicas", rules)        # enxuto: o projeto já tem as regras dele
+        self.assertLess(len(rules.encode("utf-8")), 3500)
         self.assertEqual((p / "CLAUDE.md").read_text(encoding="utf-8"), "# Projeto próprio\n")
         self.assertEqual(cli("validate", "--all", cwd=p)[0], 0)
         code, out = cli("trace", "055", cwd=p)

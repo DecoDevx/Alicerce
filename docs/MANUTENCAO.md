@@ -53,6 +53,7 @@ Arquivo do projeto (o update nunca sobrescreve). Chaves principais:
 | `portao.modo` | `aviso` | `aviso`, `bloqueio` ou `desligado` |
 | `portao.livres` | — | padrões de arquivo que não passam pelo portão |
 | `agora_max_caracteres` | 1500 | tamanho máximo da seção Agora |
+| `regras_completas` | sim no modo kit, não no adaptado | carregar no Claude também princípios, comportamento e segurança do kit |
 
 Depois de editar: `alicerce sync`.
 

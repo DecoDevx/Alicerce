@@ -2,6 +2,11 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.2.1] — 2026-12-16
+### Alterado
+- Modo adaptado carrega o kit enxuto no Claude (fluxo, sessão e ferramentas, ~3 KB): as regras de engenharia,
+  comportamento e segurança ficam as do projeto. `regras_completas: true` no config volta a carregar tudo.
+
 ## [1.2.0] — 2026-12-16
 Correções a partir do uso real em dois projetos (um com SDD próprio, outro iniciado com o kit).
 ### Corrigido
