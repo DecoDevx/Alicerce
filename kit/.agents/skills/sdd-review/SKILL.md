@@ -9,6 +9,12 @@ Diff da task/feature (`git diff` contra a branch base). Leia a task, plano §6�
 Revisão grande → delegue partes ao subagente `security` e `qa`; revisor não deve ser o mesmo contexto
 que implementou quando o risco for alto.
 
+## Agentes e verificação
+- Rode `python .agents/bin/alicerce.py check --completo` primeiro; check vermelho = REPROVADO.
+- Use os agentes do projeto listados em `.alicerce/config.json › agentes` (revisão, segurança, testes) além dos
+  do kit. Segurança é obrigatória quando o diff toca autenticação, cripto, permissões ou dados pessoais.
+- Rodadas seguintes: revise só o `git diff` desde a revisão anterior.
+
 ## Categorias (todas obrigatórias)
 1. **Critérios de aceite**: cada Gherkin tem teste e o teste verifica o "Então".
 2. **Segurança**: validação de entrada, injeção (SQL/comando/caminho), authn/authz, segredos, logs com dado sensível,

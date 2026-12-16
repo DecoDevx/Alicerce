@@ -2,6 +2,26 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.0] — 2026-12-16
+O kit passa a agir no projeto inteiro, dentro e fora da IA.
+### Adicionado
+- **Comandos e agentes do projeto detectados** (`package.json` em qualquer pasta, `scripts/testar.py`, pytest,
+  Makefile; `.claude/agents/` do projeto) e gravados em `.alicerce/config.json` › `comandos` e `agentes`.
+  As regras do Claude e o `AGENTS.md` dizem à IA quais comandos rodar e quais agentes chamar.
+- **`alicerce check`**: uma verificação só — specs, rastreio, integrações, lint e testes do próprio projeto.
+  Scripts npm que são só `node arquivo` rodam mesmo sem `npm install`.
+- **`alicerce ci`** e `sdd.yml` de uma linha: o CI faz o check e o **portão do PR** (código mudou sem nada em
+  specs → aviso, ou erro com `ci.portao_pr: bloqueio`), com resumo na página do job.
+- **Hooks do git** (`.githooks/`, ligados pelo `sync` e no início da sessão): pre-commit barra segredo e spec
+  inválida; pre-push roda o check (pula se já rodou na mesma árvore); commit-msg exige ID se
+  `git.exigir_id_no_commit`. Valem para pessoas e para qualquer IA. `ALICERCE_SKIP=1` pula uma vez.
+- **Roteador de pedidos** (hook do Claude): pedido de mudança sem item de trabalho aberto recebe uma linha com a
+  trilha certa (mudança, quick ou especificação), uma vez por sessão.
+- **Lembrete de check**: se a IA editou código e não rodou o check, o fim da resposta lembra uma vez.
+- Template de PR com a checagem SDD (criado só se o projeto não tiver um).
+### Alterado
+- Validação básica no modo adaptado (arquivo vazio) vira aviso, para não derrubar o CI por formato antigo.
+
 ## [1.2.1] — 2026-12-16
 ### Alterado
 - Modo adaptado carrega o kit enxuto no Claude (fluxo, sessão e ferramentas, ~3 KB): as regras de engenharia,

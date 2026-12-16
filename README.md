@@ -38,6 +38,9 @@ O Alicerce resolve também o que costuma travar a adoção:
 | Projeto que já tem SDD próprio | **modo adaptado**: o kit detecta as pastas, arquivos e comandos do projeto e se encaixa neles, sem estrutura paralela |
 | A IA pula etapas e sai codando | **portão da spec**: editar código sem task, quick ou mudança aberta gera aviso (ou bloqueio, se você quiser) |
 | Ajustes pequenos viram bagunça ou passam sem registro | `alicerce mudanca`: um pedido por entrada em `mudancas.md` da feature, sem pasta nova |
+| A IA diz "pronto" sem rodar os testes do projeto | `alicerce check` roda specs, lint e testes **do projeto** (detectados sozinhos); a IA é lembrada se esquecer |
+| Regras que só valem enquanto a IA lembra | hooks do git (segredo e spec no commit, check no push) e `alicerce ci` no PR valem para qualquer pessoa ou IA |
+| Agentes do projeto esquecidos | os agentes de `.claude/agents/` (revisão, segurança, testes) entram no implement e no review |
 | O Claude não carrega o kit quando o CLAUDE.md é do projeto | o kit chega por `.claude/rules/`, independente do CLAUDE.md, que fica só com o que é do projeto |
 
 ## O fluxo
@@ -115,6 +118,9 @@ estão resumidos em `rules/principios.md`, então o kit continua funcionando sem
 | `trace <N> [--code src]` | RF → plano → tasks (→ código/testes) |
 | `approve` / `bump` | aprova artefato (checa origem) / nova versão e aviso do que ficou desatualizado |
 | `log` | registra etapa em `memory/log.md` |
+| `check` | verificação única: specs, rastreio, integrações, lint e testes do projeto |
+| `ci` | o check no GitHub + portão do PR |
+| `githooks` | liga os hooks do git (pre-commit, commit-msg, pre-push) |
 | `mudanca` | ajuste pequeno numa feature já especificada (abre, fecha, descarta) |
 | `adaptar` | detecta SDD próprio do projeto e ajusta o kit a ele |
 | `agora` / `handoff` | checkpoint da sessão / texto de retomada para sessão nova ou outra IA |

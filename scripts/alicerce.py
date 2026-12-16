@@ -17,6 +17,9 @@ Comandos:
   agora     mostra ou atualiza a seção "Agora" de memory/state.md (checkpoint de sessão)
   mudanca   registra ajuste pequeno numa feature já especificada (mudancas.md)
   adaptar   detecta um SDD próprio do projeto e ajusta o kit a ele (.alicerce/config.json)
+  check     verificação única: specs, rastreio, integridade e os testes/lint do próprio projeto
+  ci        o check no GitHub Actions + portão do PR (código sem item de trabalho)
+  githooks  instala os hooks do git (pre-commit, commit-msg, pre-push) para quem não usa IA também
   handoff   gera o texto de retomada para uma sessão nova (qualquer IA)
   doctor    diagnóstico de saúde do kit no projeto
   costs     consumo de tokens do Claude Code neste projeto → memory/costs.md
@@ -39,7 +42,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -48,7 +51,7 @@ LOCK = Path(".alicerce/lock.json")
 CONFIG = Path(".alicerce/config.json")
 RENDERED = {"AGENTS.md", "CLAUDE.md", "memory/constitution.md", "memory/state.md", "memory/log.md"}
 USER_OWNED_PREFIXES = ("memory/", "docs/", "specs/")
-USER_OWNED_FILES = {"CLAUDE.md"}          # criados se faltarem, nunca sobrescritos
+USER_OWNED_FILES = {"CLAUDE.md", ".github/pull_request_template.md"}          # criados se faltarem, nunca sobrescritos
 MERGED_FILES = {".gitignore", ".gitattributes"}   # linhas acrescentadas, nunca rastreados por hash
 FLUXO_START = "<!-- alicerce:fluxo:start -->"
 FLUXO_END = "<!-- alicerce:fluxo:end -->"
@@ -65,6 +68,10 @@ DEFAULT_CONFIG = {
                           ".github/**", ".vscode/**", "*.md", "*.txt"]},
     "agora_max_caracteres": 1500,
     "regras_completas": None,     # None = sim no modo kit, não no adaptado (o projeto já tem as dele)
+    "comandos": {"rapido": None, "completo": None, "lint": None, "timeout_s": 900},
+    "agentes": {"revisao": [], "seguranca": [], "testes": []},
+    "git": {"hooks": True, "exigir_id_no_commit": False},
+    "ci": {"portao_pr": "aviso"},
 }
 MARKER_START = "<!-- alicerce:start -->"
 MARKER_END = "<!-- alicerce:end -->"
@@ -256,7 +263,7 @@ def validate_file(path: Path, rules: dict, adapted: bool = False) -> Report:
     kind = fm.get("artefato")
     if not kind and adapted:
         if not body_of(text).strip():
-            rep.err("arquivo vazio")
+            rep.warn("arquivo vazio")
         for ph in sorted(set(PLACEHOLDER_RE.findall(text))):
             rep.err(f"placeholder não preenchido: {ph}")
         rep.warn("formato do projeto (sem frontmatter): só validação básica")
@@ -712,6 +719,383 @@ def cmd_handoff(args) -> int:
     return 0
 
 
+LINT_SCRIPTS = ("check", "lint", "typecheck", "boundaries", "rules", "conferir", "conferir:arquitetura")
+FAST_SCRIPTS = ("testar:rapido", "test:unit", "test:fast", "test", "testar")
+FULL_SCRIPTS = ("testar:tudo", "test:all", "test", "testar")
+SKIP_DIRS = {"node_modules", ".git", "dist", "build", "legacy", ".venv", "venv", "vendor"}
+
+
+def find_package_jsons(root: Path) -> list[Path]:
+    out = []
+    for depth in ("package.json", "*/package.json", "*/*/package.json"):
+        for p in sorted(root.glob(depth)):
+            if not any(part in SKIP_DIRS for part in p.relative_to(root).parts):
+                out.append(p)
+    return out
+
+
+def detect_commands(root: Path) -> dict:
+    found: dict = {"rapido": None, "completo": None, "lint": None}
+    pkgs = find_package_jsons(root)
+    # o package.json com mais scripts de teste/lint ganha (raiz em caso de empate)
+    best = None
+    for pkg in pkgs:
+        try:
+            scripts = json.loads(read(pkg)).get("scripts") or {}
+        except (ValueError, OSError):
+            continue
+        score = sum(1 for k in scripts if k in LINT_SCRIPTS + FAST_SCRIPTS + FULL_SCRIPTS)
+        if score and (best is None or score > best[0]):
+            best = (score, pkg, scripts)
+    if best:
+        _, pkg, scripts = best
+        rel = pkg.parent.relative_to(root).as_posix()
+        pre = "" if rel == "." else f'cd "{rel}" && '
+        if "check" in scripts:
+            found["lint"] = pre + "npm run check"
+        else:
+            lint = [k for k in LINT_SCRIPTS if k in scripts]
+            if lint:
+                found["lint"] = pre + " && ".join(f"npm run {k}" for k in lint)
+        fast = next((k for k in FAST_SCRIPTS if k in scripts), None)
+        full = next((k for k in FULL_SCRIPTS if k in scripts), None)
+        if fast:
+            found["rapido"] = pre + ("npm test" if fast == "test" else f"npm run {fast}")
+        if full:
+            found["completo"] = pre + ("npm test" if full == "test" else f"npm run {full}")
+    testar = root / "scripts/testar.py"
+    if not found["rapido"] and testar.is_file():
+        txt = read(testar)
+        found["completo"] = "python3 scripts/testar.py"
+        found["rapido"] = "python3 scripts/testar.py --rapido" if "--rapido" in txt else found["completo"]
+    if not found["rapido"] and ((root / "pytest.ini").is_file() or "pytest" in (read(root / "pyproject.toml") if (root / "pyproject.toml").is_file() else "")):
+        found["rapido"] = found["completo"] = "python3 -m pytest -q"
+    if not found["rapido"] and (root / "Makefile").is_file():
+        mk = read(root / "Makefile")
+        if re.search(r"^test:", mk, re.M):
+            found["rapido"] = found["completo"] = "make test"
+        if re.search(r"^lint:", mk, re.M):
+            found["lint"] = "make lint"
+    return found
+
+
+AGENT_WORDS = {"seguranca": ("segur", "secur", "cripto", "crypto"),
+               "testes": ("test", "qa"),
+               "revisao": ("revis", "review", "guardi", "arquitet", "architect")}
+
+
+def detect_agents(root: Path, manifest: dict) -> dict:
+    kit_agents = set(manifest.get("mirrored_agents") or [])
+    kit_agents |= {p.name for p in (root / ".agents/agents").glob("*.md")}
+    out: dict = {"revisao": [], "seguranca": [], "testes": []}
+    for ag in sorted((root / ".claude/agents").glob("*.md")):
+        if ag.name in kit_agents:
+            continue
+        fm = parse_fm(read(ag))
+        text = slugify(ag.stem + " " + str(fm.get("description", "")))[:300]
+        name = fm.get("name", ag.stem)
+        for role in ("seguranca", "testes", "revisao"):
+            if any(w in text for w in AGENT_WORDS[role]):
+                out[role].append(name)
+                break
+    return out
+
+
+def ensure_detected(root: Path, manifest: dict) -> list[str]:
+    """Preenche comandos/agentes no config quando ainda não foram definidos pela pessoa."""
+    path = root / CONFIG
+    user = load_json(path, {})
+    notes, changed = [], False
+    cmds = user.get("comandos") or {}
+    if not any(cmds.get(k) for k in ("rapido", "completo", "lint")):
+        det = detect_commands(root)
+        if any(det.values()):
+            user["comandos"] = {**cmds, **{k: v for k, v in det.items() if v}}
+            notes.append("comandos do projeto detectados: " + ", ".join(f"{k}=`{v}`" for k, v in det.items() if v))
+            changed = True
+    ags = user.get("agentes") or {}
+    if not any(ags.get(k) for k in ("revisao", "seguranca", "testes")):
+        det = detect_agents(root, manifest)
+        if any(det.values()):
+            user["agentes"] = det
+            notes.append("agentes do projeto ligados ao fluxo: " + ", ".join(f"{k}: {', '.join(v)}" for k, v in det.items() if v))
+            changed = True
+    if changed:
+        dump_json(path, user)
+    return notes
+
+
+def run_shell(cmd: str, root: Path, timeout: int) -> tuple[int, str]:
+    try:
+        res = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True, timeout=timeout,
+                             encoding="utf-8", errors="replace")
+        return res.returncode, (res.stdout + res.stderr)
+    except subprocess.TimeoutExpired:
+        return 124, f"tempo esgotado ({timeout}s)"
+
+
+def deps_missing(cmd: str, root: Path) -> str | None:
+    """npm sem node_modules (quando o package.json tem dependências) → pular com aviso, não reprovar."""
+    if "npm " not in cmd:
+        return None if "python" not in cmd or shutil.which("python3") or shutil.which("python") else "Python ausente"
+    if not shutil.which("npm"):
+        return "npm ausente"
+    m = re.match(r'cd "([^"]+)" && ', cmd)
+    base = root / (m.group(1) if m else ".")
+    try:
+        pkg = json.loads(read(base / "package.json"))
+    except (ValueError, OSError):
+        return None
+    scripts = pkg.get("scripts") or {}
+    names = re.findall(r"npm run ([\w:.-]+)", cmd) + (["test"] if re.search(r"npm test\b", cmd) else [])
+    plain = names and all(str(scripts.get(n, "")).startswith("node ") for n in names)
+    if not plain and (pkg.get("dependencies") or pkg.get("devDependencies")) and not (base / "node_modules").is_dir() \
+            and not (root / "node_modules").is_dir():
+        return f"dependências não instaladas (rode npm install em {base.relative_to(root).as_posix() or '.'})"
+    return None
+
+
+def quiet_call(fn, *argv) -> tuple[int, str]:
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        try:
+            code = fn(*argv) or 0
+        except SystemExit as exc:
+            code = exc.code if isinstance(exc.code, int) else 1
+            buf.write(str(exc.code or ""))
+    return code, buf.getvalue()
+
+
+def run_checks(root: Path, nivel: str, feature: str | None, ci: bool = False) -> list[tuple[str, str, str]]:
+    """Devolve [(nome, status ok|falhou|pulado|aviso, detalhe)]."""
+    cfg = load_config(root)
+    results = []
+    parser = build_parser()
+    old = Path.cwd()
+    os.chdir(root)
+    try:
+        vargs = ["validate", "--feature", feature] if feature else ["validate", "--all"]
+        code, out = quiet_call(lambda: cmd_validate(parser.parse_args(vargs)))
+        if code == 2:
+            results.append(("specs", "pulado", "nenhum artefato para validar"))
+        else:
+            tail = "\n".join(ln for ln in out.splitlines() if "ERRO" in ln or ln.startswith("✗"))[:1500]
+            results.append(("specs", "ok" if code == 0 else "falhou", tail or out.strip().splitlines()[-1]))
+        feats = [feature] if feature else [d.name for d in feature_dirs(root, cfg)
+                                           if (d / (cfg["arquivos"].get("tasks") or "tasks.md")).is_file()]
+        bad = []
+        for f in feats:
+            code, out = quiet_call(lambda f=f: cmd_trace(parser.parse_args(["trace", f])))
+            if code:
+                bad.append(f)
+        results.append(("rastreio", "falhou" if bad else ("ok" if feats else "pulado"),
+                        ", ".join(bad) or f"{len(feats)} feature(s)"))
+        code, out = quiet_call(lambda: cmd_ext(parser.parse_args(["ext", "verify"])))
+        results.append(("integrações", "ok" if code == 0 else "falhou", out.strip().splitlines()[-1] if out.strip() else ""))
+    finally:
+        os.chdir(old)
+    if ci and not (cfg.get("ci") or {}).get("rodar_comandos"):
+        return results
+    cmds = cfg.get("comandos") or {}
+    timeout = int(cmds.get("timeout_s") or 900)
+    plan = [("lint", cmds.get("lint")), ("testes", cmds.get("completo") if nivel == "completo" else cmds.get("rapido"))]
+    for name, cmd in plan:
+        if not cmd:
+            results.append((name, "pulado", "sem comando no .alicerce/config.json › comandos"))
+            continue
+        miss = deps_missing(cmd, root)
+        if miss:
+            results.append((name, "pulado", miss))
+            continue
+        code, out = run_shell(cmd, root, timeout)
+        tail = "\n".join(out.strip().splitlines()[-12:])
+        results.append((name, "ok" if code == 0 else "falhou", f"`{cmd}`" + ("" if code == 0 else "\n" + tail)))
+    return results
+
+
+def tree_state(root: Path) -> str:
+    try:
+        out = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+                             capture_output=True, text=True, timeout=10).stdout
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              timeout=10).stdout.strip()
+        return sha256((head + out).encode())[:16]
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def cmd_check(args) -> int:
+    root = find_root()
+    nivel = "completo" if args.completo else "rapido"
+    results = run_checks(root, nivel, args.feature)
+    icons = {"ok": "✓", "falhou": "✗", "pulado": "·", "aviso": "!"}
+    print(f"alicerce check ({nivel}) — {root.name}")
+    for name, st, detail in results:
+        first, _, rest = detail.partition("\n")
+        print(f"  {icons[st]} {name:<12} {first}")
+        if st == "falhou" and rest:
+            print("\n".join("      " + ln for ln in rest.splitlines()))
+    failed = [r for r in results if r[1] == "falhou"]
+    cache = root / ".alicerce/cache/ultimo-check.json"
+    dump_json(cache, {"quando": dt.datetime.now().isoformat(timespec="seconds"), "nivel": nivel,
+                      "ok": not failed, "arvore": tree_state(root), "falhas": [r[0] for r in failed]})
+    skipped = [r[0] for r in results if r[1] == "pulado" and r[0] in ("lint", "testes")]
+    if failed:
+        print(f"\nNÃO PRONTO: {len(failed)} falha(s)")
+    elif skipped:
+        print(f"\nPRONTO EM PARTE: {', '.join(skipped)} não rodou (veja o motivo acima)")
+    else:
+        print("\nPRONTO: tudo verde")
+    return 1 if failed else 0
+
+
+def changed_files(root: Path, base: str) -> list[str]:
+    for ref in (f"{base}...HEAD", f"{base}..HEAD"):
+        res = subprocess.run(["git", "-C", str(root), "diff", "--name-only", ref], capture_output=True, text=True)
+        if res.returncode == 0:
+            return [ln for ln in res.stdout.splitlines() if ln.strip()]
+    return []
+
+
+def is_free(rel: str, cfg: dict) -> bool:
+    free = ["specs/**", "docs/**", "memory/**", ".agents/**", ".claude/**", ".alicerce/**", ".github/**",
+            ".vscode/**", "*.md", "*.txt", ".gitignore", ".gitattributes", ".githooks/**"]
+    free += list((cfg.get("portao") or {}).get("livres") or [])
+    return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(Path(rel).name, g) for g in free)
+
+
+def cmd_ci(args) -> int:
+    root = find_root()
+    cfg = load_config(root)
+    gh = os.environ.get("GITHUB_ACTIONS") == "true"
+    results = run_checks(root, "rapido", None, ci=True)
+    base = args.base or (f"origin/{os.environ['GITHUB_BASE_REF']}" if os.environ.get("GITHUB_BASE_REF") else None)
+    if base:
+        files = changed_files(root, base)
+        code = [f for f in files if not is_free(f, cfg)]
+        specs_base = cfg["features"].split("{NNN}")[0].rstrip("/") or "specs"
+        touched_specs = [f for f in files if f.startswith(specs_base + "/")]
+        mode = (cfg.get("ci") or {}).get("portao_pr", "aviso")
+        if code and not touched_specs and mode != "desligado":
+            msg = (f"{len(code)} arquivo(s) de código mudaram sem nenhuma mudança em {specs_base}/ "
+                   "(task, quick ou mudança). Registre o item de trabalho no mesmo PR.")
+            results.append(("portão do PR", "falhou" if mode == "bloqueio" else "aviso", msg))
+        else:
+            results.append(("portão do PR", "ok", f"{len(code)} arquivo(s) de código, {len(touched_specs)} de specs"))
+    for name, st, detail in results:
+        first = detail.splitlines()[0] if detail else ""
+        line = f"{name}: {first}"
+        if gh and st in ("falhou", "aviso"):
+            print(f"::{'error' if st == 'falhou' else 'warning'} title=Alicerce · {name}::{first}")
+        print(("✓ " if st == "ok" else "✗ " if st == "falhou" else "! " if st == "aviso" else "· ") + line)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as fh:
+            fh.write("### Alicerce\n\n| Verificação | Resultado | Detalhe |\n|---|---|---|\n")
+            for name, st, detail in results:
+                fh.write(f"| {name} | {st} | {(detail.splitlines() or [''])[0].replace('|', '/')} |\n")
+    return 1 if any(r[1] == "falhou" for r in results) else 0
+
+
+HOOK_SCRIPT = """#!/bin/sh
+# Gerado por alicerce githooks. Pular uma vez: ALICERCE_SKIP=1 git ...
+[ -n "$ALICERCE_SKIP" ] && exit 0
+ROOT=$(git rev-parse --show-toplevel)
+CLI="$ROOT/.agents/bin/alicerce.py"
+[ -f "$CLI" ] || exit 0
+if command -v python3 >/dev/null 2>&1; then PY=python3; elif command -v python >/dev/null 2>&1; then PY=python; else
+  echo "alicerce: Python não encontrado; hook {name} ignorado" >&2; exit 0; fi
+exec "$PY" "$CLI" githook {name} "$@"
+"""
+
+
+def cmd_githooks(args) -> int:
+    root = getattr(args, "root", None) or find_root()
+    hooks_dir = root / ".githooks"
+    current = subprocess.run(["git", "-C", str(root), "config", "--get", "core.hooksPath"], capture_output=True,
+                             text=True).stdout.strip()
+    if args.remover:
+        if current == ".githooks":
+            subprocess.run(["git", "-C", str(root), "config", "--unset", "core.hooksPath"])
+        print("hooks do git desligados neste clone")
+        return 0
+    if (root / ".husky").is_dir() or (current and current != ".githooks"):
+        print(f"! o projeto já usa outro gerenciador de hooks ({current or '.husky'}). Chame no hook existente:\n"
+              "  python3 .agents/bin/alicerce.py githook pre-commit|pre-push|commit-msg")
+        return 1
+    for name in ("pre-commit", "commit-msg", "pre-push"):
+        path = hooks_dir / name
+        write(path, HOOK_SCRIPT.replace("{name}", name))
+        path.chmod(0o755)
+    res = subprocess.run(["git", "-C", str(root), "config", "core.hooksPath", ".githooks"], capture_output=True)
+    if res.returncode:
+        print("! não consegui ajustar core.hooksPath (isto é um repositório git?)")
+        return 1
+    print(".githooks/ instalado (pre-commit, commit-msg, pre-push) e ativo neste clone")
+    return 0
+
+
+def staged(root: Path) -> list[str]:
+    out = subprocess.run(["git", "-C", str(root), "diff", "--cached", "--name-only", "--diff-filter=ACM"],
+                         capture_output=True, text=True).stdout
+    return [ln for ln in out.splitlines() if ln.strip()]
+
+
+def cmd_githook(args) -> int:
+    root = find_root()
+    cfg = load_config(root)
+    sys.path.insert(0, str(root / ".agents/hooks"))
+    if args.nome == "pre-commit":
+        try:
+            from guard_secrets import check as secret_check  # type: ignore
+        except ImportError:
+            secret_check = None
+        problems = []
+        for rel in staged(root):
+            blob = subprocess.run(["git", "-C", str(root), "show", f":{rel}"], capture_output=True)
+            if b"\0" in blob.stdout[:8000]:
+                continue
+            text = blob.stdout.decode("utf-8", errors="replace")
+            reason = secret_check({"file_path": rel, "content": text}) if secret_check else None
+            if reason:
+                problems.append(f"{rel}: {reason}")
+        specs_base = cfg["features"].split("{NNN}")[0].rstrip("/") or "specs"
+        spec_files = [f for f in staged(root) if f.startswith(specs_base + "/") and f.endswith(".md")]
+        if spec_files:
+            rules = load_rules(root)
+            adapted = cfg.get("modo") == "adaptado"
+            for rel in spec_files:
+                if parse_fm(read(root / rel)).get("artefato"):
+                    rep = validate_file(root / rel, rules, adapted)
+                    problems += [f"{rel}: {e}" for e in rep.errors]
+        if problems:
+            print("alicerce pre-commit bloqueou:\n  " + "\n  ".join(problems[:20]) +
+                  "\n(para pular uma vez: ALICERCE_SKIP=1 git commit ...)", file=sys.stderr)
+            return 1
+        return 0
+    if args.nome == "commit-msg":
+        if not (cfg.get("git") or {}).get("exigir_id_no_commit"):
+            return 0
+        msg = read(Path(args.resto[0])) if args.resto else ""
+        if re.search(r"\b(RF|T|M|RN|ADR|BDR|SDR|DDR)-\d{3}\b|\b\d{3}-[a-z0-9-]+|\bT-?\d+", msg) or msg.startswith(("Merge", "Revert")):
+            return 0
+        print("alicerce commit-msg: cite o item de trabalho (ex.: 002-pre M-004, T-012, RF-003).", file=sys.stderr)
+        return 1
+    if args.nome == "pre-push":
+        cache = load_json(root / ".alicerce/cache/ultimo-check.json", {})
+        if cache.get("ok") and cache.get("arvore") == tree_state(root):
+            return 0
+        parser = build_parser()
+        code, out = quiet_call(lambda: cmd_check(parser.parse_args(["check"])))
+        if code:
+            print(out + "\nalicerce pre-push: check falhou (para pular uma vez: ALICERCE_SKIP=1 git push)",
+                  file=sys.stderr)
+        return code
+    return 0
+
+
 def cmd_mudanca(args) -> int:
     root = find_root()
     cfg = load_config(root)
@@ -922,8 +1306,30 @@ def plugin_provided_skills(root: Path, manifest: dict) -> set[str]:
     return {n for n in manifest.get("integrations", []) if catalog.get(n, {}).get("claude", {}).get("plugin")}
 
 
+def verificacao_text(cfg: dict) -> list[str]:
+    c, a = cfg.get("comandos") or {}, cfg.get("agentes") or {}
+    partes = [f"lint `{c['lint']}`" if c.get("lint") else "", f"testes `{c['rapido']}`" if c.get("rapido") else ""]
+    partes = [x for x in partes if x]
+    out = ["", "## Pronto = `alicerce check`",
+           "- Antes de dizer que uma task ou mudança está pronta: `python3 .agents/bin/alicerce.py check` "
+           f"(specs, rastreio, integrações{', ' + ', '.join(partes) if partes else ''}). "
+           + (f"Antes do PR: `check --completo` (`{c['completo']}`)." if c.get("completo") and c.get("completo") != c.get("rapido")
+              else "Antes do PR, rode-o de novo."),
+           "- Falhou: corrija e rode de novo. Não declare pronto com check vermelho; se não der para rodar, diga por quê."]
+    papeis = [(k, v) for k, v in (("revisão", a.get("revisao")), ("segurança", a.get("seguranca")),
+                                  ("testes", a.get("testes"))) if v]
+    if papeis:
+        out.append("- Agentes do projeto (use-os no implement e no review, além dos do kit): "
+                   + "; ".join(f"{k} → {', '.join('`' + x + '`' for x in v)}" for k, v in papeis) + ".")
+    return out
+
+
 def fluxo_text(cfg: dict) -> str:
     """Bloco 'como o SDD funciona aqui', igual para AGENTS.md e .claude/rules."""
+    return fluxo_base(cfg) + "\n" + "\n".join(verificacao_text(cfg)[1:])
+
+
+def fluxo_base(cfg: dict) -> str:
     f, a = cfg["fluxo"], cfg["arquivos"]
     feats = cfg["features"].replace("{NNN}", "NNN")
     mud = a.get("mudancas") or "mudancas.md"
@@ -1088,7 +1494,15 @@ def cmd_sync(args=None, root: Path | None = None, quiet: bool = False) -> int:
     platforms = manifest.get("platforms", ["claude"])
     out = []
     notes = ensure_config(root)
+    notes += ensure_detected(root, manifest)
     cfg = load_config(root)
+    if (cfg.get("git") or {}).get("hooks") and (root / ".git").exists() and not (root / ".husky").is_dir():
+        hp = subprocess.run(["git", "-C", str(root), "config", "--get", "core.hooksPath"], capture_output=True,
+                            text=True).stdout.strip()
+        if not hp or hp == ".githooks":
+            code, _ = quiet_call(lambda: cmd_githooks(argparse.Namespace(remover=False, root=root)))
+            if code == 0 and not hp:
+                notes.append("hooks do git ativos (.githooks: segredos e specs no commit, check no push)")
     files = manifest.get("files", {})
     dirty = False
     if any(k in files for k in USER_OWNED_FILES | MERGED_FILES):
@@ -1599,6 +2013,24 @@ def cmd_doctor(args) -> int:
         if stale is not None and stale >= 1:
             warn(f"memory/state.md está {stale} dia(s) atrás das últimas mudanças em specs: o próximo início de "
                  "sessão vai receber um estado velho. Atualize com `alicerce agora`.")
+    cmds = cfg.get("comandos") or {}
+    if any(cmds.get(k) for k in ("rapido", "completo", "lint")):
+        ok("comandos do projeto: " + ", ".join(f"{k} `{cmds[k]}`" for k in ("lint", "rapido", "completo") if cmds.get(k)))
+    else:
+        warn("sem comandos de teste/lint no .alicerce/config.json › comandos: o check só confere as specs")
+    ags = cfg.get("agentes") or {}
+    if any(ags.get(k) for k in ("revisao", "seguranca", "testes")):
+        ok("agentes do projeto no fluxo: " + ", ".join(x for v in ags.values() if isinstance(v, list) for x in v))
+    if (root / ".git").exists() and (cfg.get("git") or {}).get("hooks"):
+        hp = subprocess.run(["git", "-C", str(root), "config", "--get", "core.hooksPath"], capture_output=True,
+                            text=True).stdout.strip()
+        if hp == ".githooks" and (root / ".githooks/pre-commit").is_file():
+            ok("hooks do git ativos (pre-commit, commit-msg, pre-push)")
+        else:
+            warn("hooks do git desligados neste clone: rode `alicerce githooks`")
+    last = load_json(root / ".alicerce/cache/ultimo-check.json", {})
+    if last:
+        (ok if last.get("ok") else warn)(f"último check em {last.get('quando')}: {'ok' if last.get('ok') else 'falhou ' + ', '.join(last.get('falhas', []))}")
     if cfg.get("modo") == "kit":
         for folder in feature_dirs(root, cfg):
             arts = {p.name for p in folder.glob("*.md")}
@@ -1821,6 +2253,24 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--fechar", metavar="M-NNN")
     g.add_argument("--descartar", metavar="M-NNN")
     s.set_defaults(fn=cmd_mudanca)
+
+    s = sub.add_parser("check", help="verificação única antes de declarar pronto")
+    s.add_argument("--completo", action="store_true", help="usa o comando de teste completo do projeto")
+    s.add_argument("--feature")
+    s.set_defaults(fn=cmd_check)
+
+    s = sub.add_parser("ci", help="check no CI + portão do PR")
+    s.add_argument("--base", help="ref base do PR (padrão: origin/$GITHUB_BASE_REF)")
+    s.set_defaults(fn=cmd_ci)
+
+    s = sub.add_parser("githooks", help="instala os hooks do git deste projeto")
+    s.add_argument("--remover", action="store_true")
+    s.set_defaults(fn=cmd_githooks)
+
+    s = sub.add_parser("githook", help=argparse.SUPPRESS)
+    s.add_argument("nome")
+    s.add_argument("resto", nargs="*")
+    s.set_defaults(fn=cmd_githook)
 
     s = sub.add_parser("adaptar", help="ajusta o kit a um SDD próprio já existente no projeto")
     s.add_argument("--salvar", action="store_true")

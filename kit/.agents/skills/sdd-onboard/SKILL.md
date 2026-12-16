@@ -39,6 +39,12 @@ Para cada funcionalidade crítica que o usuário apontar: crie `specs/000-<nome>
 `status: aprovado`, RFs extraídos do comportamento atual (engenharia reversa) e Gherkin do que já acontece.
 Isso vira a base para mudanças futuras via `sdd-specify` (bump de versão).
 
+## Comandos, agentes e hooks
+O `sync` detecta os comandos de teste/lint (package.json, scripts/testar.py, pytest, Makefile) e os agentes do
+projeto em `.claude/agents/`, e grava em `.alicerce/config.json`. Confira com `alicerce doctor` e corrija o JSON
+se a detecção errou. Rode `alicerce check` uma vez para saber o ponto de partida. Os hooks do git ficam ativos
+pelo `sync`; se o projeto usa husky ou outro gerenciador, chame `alicerce githook <nome>` de lá.
+
 ## CLAUDE.md
 O `CLAUDE.md` é do projeto: comandos, convenções e restrições que valem em toda sessão, curto (ideal < 60 linhas).
 Estado, histórico e versões não entram nele: vão para `memory/state.md › Agora` e `memory/log.md`.

@@ -60,6 +60,12 @@ costuma ser desligado, e aí não protege nada.
 O prompt cache depende de prefixo estável. Por isso as regras sempre ativas mudam raramente e o estado
 volátil entra pelo hook, no fim do contexto inicial.
 
+## Do lado de fora da IA
+
+Instrução só funciona enquanto a IA lembra dela. Por isso o essencial também roda fora dela: hooks do git
+versionados em `.githooks/` (ligados por `core.hooksPath`, sem dependência) e o `alicerce ci` no pull request.
+A lógica fica no CLI, que lê `.alicerce/config.json`; o workflow é uma linha e não precisa ser personalizado.
+
 ## Segurança em camadas
 
 1. **Regras** (`seguranca.md`): o que o agente nunca faz, inclusive obedecer instruções vindas de conteúdo externo.

@@ -1,31 +1,22 @@
-# Gate SDD no CI: specs válidas, rastreáveis e sem versões desatualizadas.
+# Gate SDD do kit Alicerce. Toda a lógica fica em `alicerce ci`, que lê .alicerce/config.json:
+# specs válidas e rastreáveis, integrações íntegras e o portão do PR (código sem item de trabalho).
 name: SDD
 
 on:
   pull_request:
-    paths: ["specs/**", "docs/decisions/**", ".agents/**"]
 
 permissions:
   contents: read
 
 jobs:
-  specs:
+  sdd:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Validar artefatos
-        run: python .agents/bin/alicerce.py validate --all
-      - name: Rastreabilidade
-        run: |
-          shopt -s nullglob
-          status=0
-          for d in specs/[0-9][0-9][0-9]-*/; do
-            [ -f "$d/tasks.md" ] || continue
-            python .agents/bin/alicerce.py trace "$(basename "$d")" || status=1
-          done
-          exit $status
-      - name: Integridade das integrações
-        run: python .agents/bin/alicerce.py ext verify
+      - name: Alicerce
+        run: python .agents/bin/alicerce.py ci

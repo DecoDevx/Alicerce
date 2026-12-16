@@ -21,6 +21,19 @@ sdd-implement (TDD se houver lógica) ──► sdd-review enxuto ──► log
 
 Bug sempre começa reproduzido: teste que falha ou passo a passo com evidência.
 
+## Dentro e fora da IA
+
+| Momento | Dentro da IA (Claude Code) | Fora da IA (qualquer pessoa ou ferramenta) |
+|---|---|---|
+| Pedido chega | roteador indica a trilha se não há item de trabalho | — |
+| Edição de código | portão da spec (aviso ou bloqueio) | — |
+| Fim da resposta | lembra checkpoint e `alicerce check` se faltou | — |
+| `git commit` | — | pre-commit: segredo e spec inválida barram |
+| `git push` | — | pre-push: `alicerce check` (lint e testes do projeto) |
+| Pull request | — | `alicerce ci`: specs, rastreio, integrações e portão do PR |
+
+O mesmo `alicerce check` serve para a IA declarar pronto, para o push e (sem os testes) para o CI.
+
 ## Ajuste numa feature que já existe (mudança)
 
 Pedido pequeno sobre algo já especificado não precisa de pasta nova nem do fluxo inteiro:

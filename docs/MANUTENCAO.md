@@ -53,6 +53,12 @@ Arquivo do projeto (o update nunca sobrescreve). Chaves principais:
 | `portao.modo` | `aviso` | `aviso`, `bloqueio` ou `desligado` |
 | `portao.livres` | — | padrões de arquivo que não passam pelo portão |
 | `agora_max_caracteres` | 1500 | tamanho máximo da seção Agora |
+| `comandos` | detectados | `lint`, `rapido`, `completo` e `timeout_s` usados pelo `check` e pelo pre-push |
+| `agentes` | detectados | agentes do projeto por papel: `revisao`, `seguranca`, `testes` |
+| `git.hooks` | `true` | liga `.githooks/` neste clone (sync e início de sessão) |
+| `git.exigir_id_no_commit` | `false` | commit-msg exige um ID (RF-, T-, M-, NNN-feature) |
+| `ci.portao_pr` | `aviso` | `aviso`, `bloqueio` ou `desligado` para PR com código e sem specs |
+| `ci.rodar_comandos` | `false` | o CI também roda lint e testes do projeto (se o projeto não tem workflow próprio) |
 | `regras_completas` | sim no modo kit, não no adaptado | carregar no Claude também princípios, comportamento e segurança do kit |
 
 Depois de editar: `alicerce sync`.

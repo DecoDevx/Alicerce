@@ -22,5 +22,5 @@ Falhou algum → recomende a trilha padrão (`sdd-specify`).
 3. Preencha quick.md: problema, RF-001 com Gherkin, arquivos, verificação, fora do escopo. Salve.
 4. `alicerce validate` → mostre o resumo em 3 linhas e peça "ok". → `alicerce approve`.
 5. Implemente seguindo `sdd-implement` (TDD se houver lógica).
-6. Rode `sdd-review` em modo enxuto (critérios + segurança + conformidade).
+6. `alicerce check` verde; depois `sdd-review` em modo enxuto (critérios + segurança + conformidade).
 7. Log e state em uma linha cada.

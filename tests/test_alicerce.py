@@ -545,6 +545,114 @@ class TestV12(Base):
         self.assertIn("dia(s) atrás", out)
 
 
+class TestV13(Base):
+    def git(self, p, *args, env=None):
+        e = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+             "GIT_COMMITTER_EMAIL": "t@t", **(env or {})}
+        return subprocess.run(["git", *args], cwd=p, capture_output=True, text=True, env=e)
+
+    def test_detect_commands_npm_subdir_and_python(self):
+        p = self.tmp / "a"
+        (p / "dev").mkdir(parents=True)
+        (p / "dev/package.json").write_text(json.dumps({"scripts": {"testar:rapido": "node t.cjs", "testar:tudo": "node t.cjs --tudo",
+                                                                    "conferir": "node c.cjs"}}))
+        d = alicerce.detect_commands(p)
+        self.assertEqual(d["rapido"], 'cd "dev" && npm run testar:rapido')
+        self.assertEqual(d["lint"], 'cd "dev" && npm run conferir')
+        q = self.tmp / "b"
+        (q / "scripts").mkdir(parents=True)
+        (q / "scripts/testar.py").write_text("if '--rapido' in args: pass\n")
+        d = alicerce.detect_commands(q)
+        self.assertEqual(d["rapido"], "python3 scripts/testar.py --rapido")
+        r = self.tmp / "c"
+        r.mkdir()
+        (r / "package.json").write_text(json.dumps({"scripts": {"check": "x", "lint": "y", "test": "z"}}))
+        d = alicerce.detect_commands(r)
+        self.assertEqual((d["lint"], d["rapido"]), ("npm run check", "npm test"))
+
+    def test_sync_detects_agents_and_rules_mention_them(self):
+        p = self.tmp / "proj"
+        (p / ".claude/agents").mkdir(parents=True)
+        (p / ".claude/agents/revisor-seguranca.md").write_text("---\nname: revisor-seguranca\ndescription: cripto\n---\n")
+        (p / ".claude/agents/testador.md").write_text("---\nname: testador\ndescription: escreve testes\n---\n")
+        (p / "scripts").mkdir()
+        (p / "scripts/testar.py").write_text("print('ok')\n")
+        cli("init", "--path", str(p))
+        cfg = json.loads((p / ".alicerce/config.json").read_text())
+        self.assertEqual(cfg["agentes"]["seguranca"], ["revisor-seguranca"])
+        self.assertEqual(cfg["agentes"]["testes"], ["testador"])
+        rules = (p / ".claude/rules/alicerce.md").read_text(encoding="utf-8")
+        self.assertIn("## Pronto = `alicerce check`", rules)
+        self.assertIn("`revisor-seguranca`", rules)
+        self.assertIn("python3 scripts/testar.py", rules)
+
+    def test_check_runs_project_commands(self):
+        p = self.init()
+        cfgp = p / ".alicerce/config.json"
+        cfg = json.loads(cfgp.read_text())
+        cfg["comandos"] = {"lint": "python3 -c \"print('lint ok')\"", "rapido": "python3 -c \"import sys; print('quebrou'); sys.exit(3)\""}
+        cfgp.write_text(json.dumps(cfg))
+        code, out = cli("check", cwd=p)
+        self.assertEqual(code, 1)
+        self.assertIn("✗ testes", out)
+        self.assertIn("quebrou", out)
+        self.assertIn("NÃO PRONTO", out)
+        last = json.loads((p / ".alicerce/cache/ultimo-check.json").read_text())
+        self.assertFalse(last["ok"])
+
+    def test_ci_pr_gate(self):
+        p = self.init()
+        self.git(p, "init", "-q", "-b", "main")
+        self.git(p, "add", "-A")
+        self.git(p, "commit", "-qm", "base", env={"ALICERCE_SKIP": "1"})
+        (p / "app.py").write_text("x = 1\n")
+        self.git(p, "add", "app.py")
+        self.git(p, "commit", "-qm", "codigo", env={"ALICERCE_SKIP": "1"})
+        code, out = cli("ci", "--base", "HEAD~1", cwd=p)
+        self.assertEqual(code, 0)
+        self.assertIn("! portão do PR", out)
+        cfgp = p / ".alicerce/config.json"
+        cfg = json.loads(cfgp.read_text())
+        cfg["ci"] = {"portao_pr": "bloqueio"}
+        cfgp.write_text(json.dumps(cfg))
+        code, out = cli("ci", "--base", "HEAD~1", cwd=p)
+        self.assertEqual(code, 1)
+
+    def test_git_hooks_block_secret(self):
+        p = self.init()
+        self.git(p, "init", "-q", "-b", "main")
+        cli("sync", cwd=p)
+        self.assertEqual(self.git(p, "config", "--get", "core.hooksPath").stdout.strip(), ".githooks")
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        (p / "conf.py").write_text(f"k = '{key}'\n")
+        self.git(p, "add", "conf.py")
+        res = self.git(p, "commit", "-qm", "x")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("AWS access key", res.stderr)
+        res = self.git(p, "commit", "-qm", "x", env={"ALICERCE_SKIP": "1"})
+        self.assertEqual(res.returncode, 0)
+
+    def test_router_hint_once(self):
+        p = self.init()
+        ev = {"session_id": "r1", "prompt": "corrige o botão salvar que não funciona"}
+        code, out = hook("prompt_title.py", ev, {"CLAUDE_PROJECT_DIR": str(p)})
+        self.assertIn("Roteador SDD", json.loads(out)["hookSpecificOutput"]["additionalContext"])
+        code, out = hook("prompt_title.py", ev, {"CLAUDE_PROJECT_DIR": str(p)})
+        self.assertNotIn("additionalContext", json.loads(out)["hookSpecificOutput"] if out.strip() else {})
+        code, out = hook("prompt_title.py", {"session_id": "r2", "prompt": "como funciona o login?"},
+                         {"CLAUDE_PROJECT_DIR": str(p)})
+        self.assertNotIn("Roteador", out)
+
+    def test_stop_reminds_check_after_code_edit(self):
+        p = self.init()
+        hook("spec_gate.py", {"session_id": "s", "tool_input": {"file_path": str(p / "src/a.py")}},
+             {"CLAUDE_PROJECT_DIR": str(p)})
+        code, out = hook("stop_guard.py", {}, {"CLAUDE_PROJECT_DIR": str(p)})
+        self.assertIn("alicerce check", out)
+        code, out = hook("stop_guard.py", {}, {"CLAUDE_PROJECT_DIR": str(p)})
+        self.assertNotIn("alicerce check", out)
+
+
 class TestCosts(Base):
     def test_costs(self):
         p = self.init()

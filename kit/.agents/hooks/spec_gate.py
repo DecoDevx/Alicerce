@@ -83,6 +83,12 @@ def main() -> int:
         free = ALWAYS_FREE + list((cfg.get("portao") or {}).get("livres") or [])
         if any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(Path(rel).name, g) for g in free):
             return 0
+        try:
+            dirty = root / ".alicerce" / "cache" / "codigo_alterado"
+            dirty.parent.mkdir(parents=True, exist_ok=True)
+            dirty.write_text(rel, encoding="utf-8")
+        except OSError:
+            pass
         if not (root / "memory" / "state.md").is_file():
             return 0
         feature = active_feature(agora_lines(root))

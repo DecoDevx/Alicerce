@@ -68,6 +68,8 @@ def session_title(root: Path) -> str:
     lines = agora_lines(root)
     feature = active_feature(lines) or agora_field(lines, "Feature ativa")[:24]
     etapa = agora_field(lines, "Etapa")
+    if feature:
+        etapa = etapa.replace(feature, "").strip(" ·:-")
     etapa = re.sub(r"\s*\(.*?\)\s*", "", etapa)[:24]
     parts = [feature or root.name]
     if etapa:

@@ -13,6 +13,22 @@ from _estado import (MAX_AGORA, agora_lines, emit, load_config, may_set_title, p
 MAX_LINE = 300
 
 
+def ensure_githooks(root, cfg) -> None:
+    """Liga .githooks neste clone se o projeto pede e ninguém configurou outro gerenciador."""
+    import subprocess
+    if not (cfg.get("git") or {"hooks": True}).get("hooks", True):
+        return
+    if not (root / ".githooks" / "pre-commit").is_file() or (root / ".husky").is_dir():
+        return
+    try:
+        cur = subprocess.run(["git", "-C", str(root), "config", "--get", "core.hooksPath"], capture_output=True,
+                             text=True, timeout=3).stdout.strip()
+        if not cur:
+            subprocess.run(["git", "-C", str(root), "config", "core.hooksPath", ".githooks"], timeout=3)
+    except Exception:
+        pass
+
+
 def main() -> int:
     event = read_event()
     try:
@@ -29,6 +45,7 @@ def main() -> int:
     if total > limit or len(lines) >= MAX_AGORA:
         lines.append(f"- ATENÇÃO: a seção Agora tem {total} caracteres (limite {limit}). Antes de começar, "
                      "resuma-a (só o presente) e mova o histórico para memory/log.md (skill sdd-sessao).")
+    ensure_githooks(root, cfg)
     lag = state_lag_days(root, cfg) if event.get("source", "startup") in ("startup", "resume") else 0
     if lag >= 1:
         lines.append(f"- ATENÇÃO: este Agora está {lag} dia(s) atrás das últimas mudanças em specs. Confira o estado "

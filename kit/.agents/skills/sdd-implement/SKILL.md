@@ -21,7 +21,8 @@ Sem gate → pare e diga qual etapa falta. Não implemente "só um pouquinho" se
    Config, migração, template, documentação: implementação direta + verificação manual.
 3. Mudanças cirúrgicas (ver `principios.md` §3). Nada fora da task.
 4. Comentário de rastreio só onde ajuda: `# RF-001` em testes; no código, apenas se o padrão do projeto pedir.
-5. Rode testes e lint do projeto (`docs/guidelines/testes.md`). Itere até passar.
+5. Rode `python .agents/bin/alicerce.py check` (specs + lint + testes do projeto, com os comandos de
+   `.alicerce/config.json`). Itere até ficar verde. Testes escritos por agente do projeto (`agentes.testes`) primeiro, se houver.
 6. Encontrou algo que a spec não cobre? **Pare e pergunte.** Se a resposta mudar requisito → `sdd-sync`.
 
 ## Fechamento

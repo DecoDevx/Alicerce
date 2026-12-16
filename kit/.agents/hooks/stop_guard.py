@@ -29,32 +29,54 @@ def newest(root: Path) -> tuple[float, str]:
     return best, name
 
 
+def once(mark: Path, key: str) -> bool:
+    """True na primeira vez que vê `key` (grava a marca)."""
+    if mark.is_file() and mark.read_text(encoding="utf-8").strip() == key:
+        return False
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(key, encoding="utf-8")
+    return True
+
+
+def check_reminder(root: Path) -> str | None:
+    cache = root / ".alicerce" / "cache"
+    dirty = cache / "codigo_alterado"
+    if not dirty.is_file():
+        return None
+    last = cache / "ultimo-check.json"
+    if last.is_file() and last.stat().st_mtime >= dirty.stat().st_mtime:
+        return None
+    if not once(cache / "stop_check", f"{dirty.stat().st_mtime:.0f}"):
+        return None
+    return ("Código mudou desde o último `alicerce check`. Antes de dizer que está pronto, rode "
+            "`python3 .agents/bin/alicerce.py check` (specs + lint + testes do projeto) e mostre o resultado em uma linha.")
+
+
+def checkpoint_reminder(root: Path) -> str | None:
+    state = root / "memory" / "state.md"
+    if not state.is_file():
+        return None
+    changed_at, name = newest(root)
+    if changed_at <= state.stat().st_mtime + 1:
+        return None
+    if not once(root / ".alicerce" / "cache" / "stop_guard", f"{changed_at:.0f}"):
+        return None
+    return (f"Checkpoint SDD: {name} mudou depois do último registro em memory/state.md. "
+            "Se uma etapa ou task terminou, rode `alicerce agora` (etapa/próximo passo) e `alicerce log`.")
+
+
 def main() -> int:
     event = read_event()
     if event.get("stop_hook_active"):
         return 0
     try:
         root = project_root(event)
-        state = root / "memory" / "state.md"
-        if not state.is_file():
-            return 0
-        changed_at, name = newest(root)
-        if changed_at <= state.stat().st_mtime + 1:
-            return 0
-        mark = root / ".alicerce" / "cache" / "stop_guard"
-        if mark.is_file() and mark.read_text(encoding="utf-8").strip() == f"{changed_at:.0f}":
-            return 0
-        mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.write_text(f"{changed_at:.0f}", encoding="utf-8")
+        msgs = [m for m in (check_reminder(root), checkpoint_reminder(root)) if m]
     except Exception:
         return 0
-    emit({"hookSpecificOutput": {
-        "hookEventName": "Stop",
-        "additionalContext": (
-            f"Checkpoint SDD: {name} mudou depois do último registro em memory/state.md. "
-            "Se uma etapa ou task terminou, rode `alicerce agora` (etapa/próximo passo) e `alicerce log`. "
-            "Se ainda está no meio, responda só 'checkpoint dispensado' e pare."),
-    }})
+    if msgs:
+        emit({"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": " ".join(msgs) +
+              " Se nada disso se aplica agora, responda só 'ok' e pare."}})
     return 0
 
 
