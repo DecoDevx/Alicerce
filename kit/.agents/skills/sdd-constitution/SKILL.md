@@ -21,4 +21,5 @@ I. Git (branches, commits, PR, CI) · J. Design/UI (só se houver interface)
 2. `memory/constitution.md`: Propósito, 5–9 princípios inegociáveis verificáveis, resumo da stack, DoD.
 3. Decisões com trade-off real → `sdd-decision` (ADR/SDR).
 4. `memory/state.md`: Sistemas → guidelines `ok`; `## Agora` → próximo: primeira feature.
-5. Se o kit estiver no Claude Code, sugira `claude-code-setup` depois que houver código.
+5. `CLAUDE.md`: preencha Comandos (instalar, testar, rodar) e Convenções. Curto; nada de estado ou histórico.
+6. Se o kit estiver no Claude Code, sugira `claude-code-setup` depois que houver código.

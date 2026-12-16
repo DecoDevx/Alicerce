@@ -21,6 +21,44 @@ sdd-implement (TDD se houver lógica) ──► sdd-review enxuto ──► log
 
 Bug sempre começa reproduzido: teste que falha ou passo a passo com evidência.
 
+## Ajuste numa feature que já existe (mudança)
+
+Pedido pequeno sobre algo já especificado não precisa de pasta nova nem do fluxo inteiro:
+
+```
+alicerce mudanca 002-pre "barra de filtros fixa" --rf RF-004 --criterio "Dado … Quando … Então …"
+   → specs/002-pre/mudancas.md  ### M-007 … Status: aberta
+implementar (o portão libera porque há mudança aberta)
+alicerce mudanca 002-pre --fechar M-007  +  alicerce log …
+```
+
+Se o ajuste muda um comportamento escrito na spec, atualize o RF (`alicerce bump`) no mesmo PR.
+
+## Portão da spec
+
+O hook `spec_gate` olha a feature ativa (`memory/state.md › Agora`) antes de cada edição de código:
+
+| Há item de trabalho? | `portao.modo: aviso` (padrão) | `portao.modo: bloqueio` |
+|---|---|---|
+| task pendente aprovada, quick aprovado ou mudança aberta | segue | segue |
+| não | segue e avisa a IA uma vez por sessão | a edição é negada com o motivo |
+
+Specs, docs, memória e arquivos `.md` nunca passam pelo portão. Para liberar outras pastas: `portao.livres`.
+
+## Projeto que já tem SDD próprio (modo adaptado)
+
+`alicerce adaptar` (automático no init/update) lê o projeto e grava em `.alicerce/config.json`:
+
+| Detecta | Exemplo |
+|---|---|
+| pasta de funcionalidades | `specs/funcionalidades/{NNN}-*` |
+| nomes dos arquivos | `spec.md`, `plano.md`, `tarefas.md`, `estado.md` |
+| pasta de decisões | `specs/adr` |
+| comandos de cada etapa | `/especificar`, `/planejar`, `/tarefas`, `/implementar`, `/conferir-spec`, `/entregar` |
+
+As regras geradas dizem à IA para seguir o fluxo do projeto, que prevalece em conflito. O kit fica com sessão,
+estado, segurança, portão e verificação. `alicerce new` é recusado (a feature nasce pelo comando do projeto).
+
 ## Trilha padrão
 
 | Etapa | Entrada | Saída | Gate para seguir |

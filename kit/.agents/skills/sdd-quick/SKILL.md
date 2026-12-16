@@ -4,6 +4,14 @@ description: Trilha rápida do SDD para bugs e ajustes pequenos — mini-spec em
 ---
 # sdd-quick — pequeno, mas com spec
 
+## Ajuste numa feature que já tem spec
+Não crie pasta nova. Registre a mudança e implemente:
+```
+python .agents/bin/alicerce.py mudanca <feature> "<pedido>" --rf RF-NNN --criterio "Dado … Quando … Então …"
+```
+Se o ajuste muda comportamento descrito na spec: `alicerce bump` na spec, atualize o RF e peça o ok.
+Ao entregar: `alicerce mudanca <feature> --fechar M-NNN` e `alicerce log`.
+
 ## Critério de entrada (todos)
 ≤ 1 dia · sem API/contrato novo · sem mudança de modelo de dados · sem dado sensível novo.
 Falhou algum → recomende a trilha padrão (`sdd-specify`).

@@ -15,6 +15,8 @@ Comandos:
   bump      sobe a versão de um artefato e mostra o que ficou desatualizado
   log       registra etapa concluída em memory/log.md
   agora     mostra ou atualiza a seção "Agora" de memory/state.md (checkpoint de sessão)
+  mudanca   registra ajuste pequeno numa feature já especificada (mudancas.md)
+  adaptar   detecta um SDD próprio do projeto e ajusta o kit a ele (.alicerce/config.json)
   handoff   gera o texto de retomada para uma sessão nova (qualquer IA)
   doctor    diagnóstico de saúde do kit no projeto
   costs     consumo de tokens do Claude Code neste projeto → memory/costs.md
@@ -37,14 +39,32 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
 MANIFEST = Path(".alicerce/manifest.json")
 LOCK = Path(".alicerce/lock.json")
+CONFIG = Path(".alicerce/config.json")
 RENDERED = {"AGENTS.md", "CLAUDE.md", "memory/constitution.md", "memory/state.md", "memory/log.md"}
 USER_OWNED_PREFIXES = ("memory/", "docs/", "specs/")
+USER_OWNED_FILES = {"CLAUDE.md"}          # criados se faltarem, nunca sobrescritos
+MERGED_FILES = {".gitignore", ".gitattributes"}   # linhas acrescentadas, nunca rastreados por hash
+FLUXO_START = "<!-- alicerce:fluxo:start -->"
+FLUXO_END = "<!-- alicerce:fluxo:end -->"
+STAGES = ("specify", "clarify", "plan", "tasks", "implement", "review", "docs")
+DEFAULT_CONFIG = {
+    "modo": "kit",
+    "features": "specs/{NNN}-*",
+    "arquivos": {"spec": "spec.md", "plan": "plan.md", "tasks": "tasks.md", "quick": "quick.md",
+                 "mudancas": "mudancas.md", "estado": None},
+    "decisoes": "docs/decisions",
+    "fluxo": {st: f"sdd-{st}" for st in STAGES},
+    "portao": {"modo": "aviso",
+               "livres": ["specs/**", "docs/**", "memory/**", ".agents/**", ".claude/**", ".alicerce/**",
+                          ".github/**", ".vscode/**", "*.md", "*.txt"]},
+    "agora_max_caracteres": 1500,
+}
 MARKER_START = "<!-- alicerce:start -->"
 MARKER_END = "<!-- alicerce:end -->"
 SKILLS_START = "<!-- alicerce:skills:start -->"
@@ -111,7 +131,21 @@ def kit_files(kit: Path) -> list[Path]:
 
 
 def is_user_owned(rel: str) -> bool:
-    return rel.startswith(USER_OWNED_PREFIXES)
+    return rel.startswith(USER_OWNED_PREFIXES) or rel in USER_OWNED_FILES
+
+
+def deep_merge(base: dict, extra: dict) -> dict:
+    out = json.loads(json.dumps(base))
+    for k, v in (extra or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(root: Path) -> dict:
+    return deep_merge(DEFAULT_CONFIG, load_json(root / CONFIG, {}))
 
 
 class Report:
@@ -133,15 +167,26 @@ def parse_fm(text: str) -> dict:
     if not m:
         return {}
     data: dict = {}
+    last = None
     for line in m.group(1).splitlines():
+        if line[:1] in (" ", "\t") and last:          # continuação (YAML | ou >, ou linha quebrada)
+            cur = data[last]
+            data[last] = (cur + " " if cur else "") + line.strip()
+            continue
         if ":" not in line or line.lstrip().startswith("#"):
             continue
         key, _, val = line.partition(":")
-        val = val.strip().strip("'\"")
+        key, val = key.strip(), val.strip()
+        if val in ("|", ">", "|-", ">-", "|+", ">+"):
+            data[key], last = "", key
+            continue
+        val = val.strip("'\"")
+        last = key
         if val.startswith("[") and val.endswith("]"):
-            data[key.strip()] = [v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()]
+            data[key] = [v.strip().strip("'\"") for v in val[1:-1].split(",") if v.strip()]
+            last = None
         else:
-            data[key.strip()] = val
+            data[key] = val
     return data
 
 
@@ -203,11 +248,18 @@ def load_rules(root: Path) -> dict:
     return {}
 
 
-def validate_file(path: Path, rules: dict) -> Report:
+def validate_file(path: Path, rules: dict, adapted: bool = False) -> Report:
     rep = Report()
     text = read(path)
     fm = parse_fm(text)
     kind = fm.get("artefato")
+    if not kind and adapted:
+        if not body_of(text).strip():
+            rep.err("arquivo vazio")
+        for ph in sorted(set(PLACEHOLDER_RE.findall(text))):
+            rep.err(f"placeholder não preenchido: {ph}")
+        rep.warn("formato do projeto (sem frontmatter): só validação básica")
+        return rep
     if not kind:
         rep.err("sem frontmatter com 'artefato:'")
         return rep
@@ -243,17 +295,19 @@ def validate_file(path: Path, rules: dict) -> Report:
                     rep.err(f"{rid} sem critério Gherkin completo (Dado/Quando/Então)")
         elif not has_gherkin(body):
             rep.err("sem critério Gherkin (Dado/Quando/Então)")
-    if rule.get("task_fields"):
-        task_blocks = blocks(body, r"^### (T-\d{3})\b")
-        if not task_blocks:
-            rep.err("nenhuma task no formato '### T-NNN — título'")
-        for tid, content in task_blocks.items():
-            if tid.endswith("#dup"):
-                rep.err(f"ID duplicado: {tid[:-4]}")
+    entries = rule.get("entries") or ({"prefix": "T", "fields": rule["task_fields"]} if rule.get("task_fields") else None)
+    if entries:
+        prefix = entries["prefix"]
+        entry_blocks = blocks(body, rf"^### ({prefix}-\d{{3}})\b")
+        if not entry_blocks and not entries.get("optional"):
+            rep.err(f"nenhuma entrada no formato '### {prefix}-NNN — título'")
+        for eid, content in entry_blocks.items():
+            if eid.endswith("#dup"):
+                rep.err(f"ID duplicado: {eid[:-4]}")
                 continue
-            for field in rule["task_fields"]:
+            for field in entries["fields"]:
                 if field not in content:
-                    rep.err(f"{tid} sem campo {field}")
+                    rep.err(f"{eid} sem campo {field}")
     if rule.get("result_values"):
         res = section_text(body, "## Resultado")
         if not any(v in res for v in rule["result_values"]):
@@ -289,32 +343,52 @@ def check_stale(path: Path, fm: dict, rep: Report) -> None:
             rep.err(f"DESATUALIZADO: baseado em {name}@{ver}, mas {name}.md está na versão {up_ver}")
 
 
+def feature_dirs(root: Path, cfg: dict | None = None) -> list[Path]:
+    cfg = cfg or load_config(root)
+    pattern = cfg["features"].replace("{NNN}", "[0-9][0-9][0-9]")
+    return sorted(d for d in root.glob(pattern) if d.is_dir())
+
+
+def feature_base(root: Path, cfg: dict | None = None) -> Path:
+    cfg = cfg or load_config(root)
+    return root / cfg["features"].split("{NNN}")[0].rstrip("/")
+
+
 def feature_dir(root: Path, ident: str) -> Path:
-    specs = root / "specs"
-    cand = specs / ident
-    if cand.is_dir():
-        return cand
-    matches = sorted(d for d in specs.glob(f"{ident}*") if d.is_dir()) if specs.is_dir() else []
+    ident = ident.strip().rstrip("/").split("/")[-1]
+    m = re.match(r"\d{3}(-[\w.-]+)?", ident)
+    key = m.group(0) if m else ident
+    dirs = feature_dirs(root)
+    exact = [d for d in dirs if d.name == key]
+    matches = exact or [d for d in dirs if d.name.startswith(key)]
     if len(matches) == 1:
         return matches[0]
-    raise SystemExit(f"feature '{ident}' não encontrada em specs/ ({len(matches)} correspondências)")
+    where = load_config(root)["features"]
+    raise SystemExit(f"feature '{ident}' não encontrada em {where} ({len(matches)} correspondências)")
 
 
-def artifacts_in(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.glob("*.md") if parse_fm(read(p)).get("artefato"))
+def artifacts_in(folder: Path, cfg: dict | None = None) -> list[Path]:
+    found = [p for p in folder.glob("*.md") if parse_fm(read(p)).get("artefato")]
+    if cfg and cfg.get("modo") == "adaptado":
+        for name in cfg["arquivos"].values():
+            if name and (folder / name).is_file() and folder / name not in found:
+                found.append(folder / name)
+    return sorted(found)
 
 
 def cmd_validate(args) -> int:
     root = find_root()
     rules = load_rules(root)
+    cfg = load_config(root)
+    adapted = cfg.get("modo") == "adaptado"
     targets: list[Path] = [Path(f) for f in args.files]
     if args.feature:
-        targets += artifacts_in(feature_dir(root, args.feature))
+        targets += artifacts_in(feature_dir(root, args.feature), cfg)
     if args.all:
-        for d in sorted((root / "specs").glob("*")) if (root / "specs").is_dir() else []:
-            if d.is_dir():
-                targets += artifacts_in(d)
-        targets += sorted(p for p in (root / "docs/decisions").glob("*.md") if p.name != "README.md")
+        for d in feature_dirs(root, cfg):
+            targets += artifacts_in(d, cfg)
+        dec = root / cfg["decisoes"]
+        targets += sorted(p for p in dec.glob("*.md") if p.name != "README.md" and parse_fm(read(p)).get("artefato"))
     if not targets:
         print("nada para validar (passe arquivos, --feature NNN ou --all)")
         return 2
@@ -324,7 +398,7 @@ def cmd_validate(args) -> int:
             print(f"✗ {t}: arquivo não encontrado")
             total_err += 1
             continue
-        rep = validate_file(t, rules)
+        rep = validate_file(t, rules, adapted)
         rel = os.path.relpath(t, Path.cwd())
         if args.strict:
             rep.errors += rep.warnings
@@ -342,9 +416,14 @@ def cmd_validate(args) -> int:
 
 # ───────────────────────── trace ─────────────────────────
 
-def spec_rfs(folder: Path) -> dict[str, str]:
+def spec_rfs(folder: Path, cfg: dict | None = None) -> dict[str, str]:
     """RF → prioridade."""
-    spec = folder / "spec.md"
+    names = (cfg or DEFAULT_CONFIG)["arquivos"]
+    spec = folder / (names.get("spec") or "spec.md")
+    if spec.is_file() and not re.search(r"^### RF-\d{3}", read(spec), re.MULTILINE):
+        found = sorted(set(re.findall(ID_RE.format("RF"), read(spec))))
+        if found:
+            return {rid: "?" for rid in found}
     if spec.is_file():
         out = {}
         for rid, content in blocks(body_of(read(spec)), r"^### (RF-\d{3})\b").items():
@@ -353,14 +432,14 @@ def spec_rfs(folder: Path) -> dict[str, str]:
             m = re.search(r"\*\*Prioridade:\*\*\s*(\w+)", content)
             out[rid] = m.group(1) if m else "?"
         return out
-    quick = folder / "quick.md"
+    quick = folder / (names.get("quick") or "quick.md")
     if quick.is_file():
         return {rid: "Must" for rid in sorted(set(re.findall(ID_RE.format("RF"), body_of(read(quick)))))}
     return {}
 
 
-def task_map(folder: Path) -> dict[str, list[str]]:
-    tasks = folder / "tasks.md"
+def task_map(folder: Path, cfg: dict | None = None) -> dict[str, list[str]]:
+    tasks = folder / ((cfg or DEFAULT_CONFIG)["arquivos"].get("tasks") or "tasks.md")
     if not tasks.is_file():
         return {}
     out = {}
@@ -390,14 +469,18 @@ def code_refs(code_dir: Path, ids: list[str]) -> dict[str, list[str]]:
 
 def cmd_trace(args) -> int:
     root = find_root()
+    cfg = load_config(root)
     folder = feature_dir(root, args.feature)
-    rfs = spec_rfs(folder)
+    rfs = spec_rfs(folder, cfg)
     if not rfs:
+        if cfg.get("modo") == "adaptado":
+            print(f"! {folder.name}: a spec do projeto não usa IDs RF-NNN; rastreabilidade por ID indisponível")
+            return 0
         print(f"✗ {folder.name}: nenhum RF encontrado (spec.md ou quick.md)")
         return 1
-    plan = folder / "plan.md"
+    plan = folder / (cfg["arquivos"].get("plan") or "plan.md")
     plan_txt = body_of(read(plan)) if plan.is_file() else None
-    tmap = task_map(folder)
+    tmap = task_map(folder, cfg)
     by_rf: dict[str, list[str]] = {r: [] for r in rfs}
     problems = 0
     for tid, refs in tmap.items():
@@ -439,8 +522,13 @@ def templates_dir(root: Path) -> Path:
 
 def cmd_new(args) -> int:
     root = find_root()
-    specs = root / "specs"
-    specs.mkdir(exist_ok=True)
+    cfg = load_config(root)
+    if cfg.get("modo") == "adaptado":
+        print(f"Este projeto usa o próprio fluxo: crie a funcionalidade com {cfg['fluxo'].get('specify') or 'a skill do projeto'}.\n"
+              "Para um ajuste pequeno numa funcionalidade existente: alicerce mudanca <feature> \"<pedido>\"")
+        return 1
+    specs = feature_base(root, cfg)
+    specs.mkdir(parents=True, exist_ok=True)
     nums = [int(d.name[:3]) for d in specs.iterdir() if d.is_dir() and d.name[:3].isdigit()]
     num = max([n for n in nums if n > 0] + [0]) + 1
     slug = slugify(args.slug)
@@ -576,7 +664,7 @@ def cmd_handoff(args) -> int:
     agora = section_text(read(state), "## Agora").strip() if state.is_file() else "—"
     feature = next((ln.split(":", 1)[1].strip() for ln in agora.splitlines() if ln.startswith("- Feature ativa:")), "")
     out = [f"# Retomada — {root.name}", "",
-           "Projeto com SDD (kit Alicerce). Leia `AGENTS.md` e siga as regras de `.agents/rules/`.",
+           "Projeto com SDD (kit Alicerce). Leia `AGENTS.md` (ou `CLAUDE.md`) e siga as regras de `.agents/rules/`.",
            "Não releia o histórico; continue do estado abaixo.", "", "## Agora", agora]
     if feature and feature not in ("—", "-"):
         try:
@@ -584,11 +672,23 @@ def cmd_handoff(args) -> int:
         except SystemExit:
             folder = None
         if folder:
+            cfg = load_config(root)
             out += ["", f"## Artefatos de {folder.name}"]
-            for art in artifacts_in(folder):
+            for art in artifacts_in(folder, cfg):
                 fm = parse_fm(read(art))
-                out.append(f"- `{art.relative_to(root).as_posix()}` — v{fm.get('versao', '?')} {fm.get('status', '?')}")
-            tasks = folder / "tasks.md"
+                info = f"v{fm.get('versao', '?')} {fm.get('status', '?')}" if fm else "formato do projeto"
+                out.append(f"- `{art.relative_to(root).as_posix()}` — {info}")
+            est_name = cfg["arquivos"].get("estado")
+            if est_name and (folder / est_name).is_file():
+                tail = [ln for ln in read(folder / est_name).splitlines() if ln.strip()][-6:]
+                out += ["", f"## Fim de {est_name}", *tail]
+            mud = folder / (cfg["arquivos"].get("mudancas") or "mudancas.md")
+            if mud.is_file():
+                abertas = [f"- {mid}" for mid, c in blocks(body_of(read(mud)), r"^### (M-\d{3}\b.*)$").items()
+                           if re.search(r"\*\*Status:\*\*\s*aberta", c)]
+                if abertas:
+                    out += ["", "## Mudanças abertas", *abertas[:8]]
+            tasks = folder / (cfg["arquivos"].get("tasks") or "tasks.md")
             if tasks.is_file():
                 pend = []
                 for tid, content in blocks(body_of(read(tasks)), r"^### (T-\d{3}\b.*)$").items():
@@ -608,6 +708,133 @@ def cmd_handoff(args) -> int:
         print(f"{args.arquivo} — texto de retomada salvo")
     else:
         print(text)
+    return 0
+
+
+def cmd_mudanca(args) -> int:
+    root = find_root()
+    cfg = load_config(root)
+    folder = feature_dir(root, args.feature)
+    path = folder / (cfg["arquivos"].get("mudancas") or "mudancas.md")
+    if args.fechar or args.descartar:
+        mid = (args.fechar or args.descartar).upper()
+        if not path.is_file():
+            raise SystemExit(f"{path.relative_to(root)} não existe")
+        text = read(path)
+        lines = text.splitlines()
+        start = next((i for i, ln in enumerate(lines) if re.match(rf"^### {mid}\b", ln)), None)
+        if start is None:
+            raise SystemExit(f"{mid} não encontrada")
+        novo = "feita" if args.fechar else "descartada"
+        for i in range(start + 1, len(lines)):
+            if lines[i].startswith("### ") or lines[i].startswith("## "):
+                break
+            if lines[i].startswith("- **Status:**"):
+                lines[i] = f"- **Status:** {novo} ({today()})"
+                break
+        write(path, "\n".join(lines) + "\n")
+        print(f"{mid} — {novo}")
+        return 0
+    if not args.titulo:
+        raise SystemExit("informe o pedido: alicerce mudanca <feature> \"<pedido>\"")
+    if not path.is_file():
+        tpl = read(templates_dir(root) / "mudancas.md")
+        spec = folder / (cfg["arquivos"].get("spec") or "spec.md")
+        spec_ver = parse_fm(read(spec)).get("versao", "1") if spec.is_file() else "1"
+        tpl = (tpl.replace("{{FEATURE}}", folder.name).replace("{{FEATURE_TITLE}}", folder.name)
+               .replace("{{SPEC_VER}}", spec_ver))
+        if cfg.get("modo") == "adaptado":
+            tpl = re.sub(r"baseado_em: \[.*?\]", "baseado_em: []", tpl)
+        write(path, tpl)
+    text = read(path)
+    nums = [int(n) for n in re.findall(r"^### M-(\d{3})", text, re.MULTILINE)]
+    mid = f"M-{(max(nums) if nums else 0) + 1:03d}"
+    entry = (f"\n### {mid} — {args.titulo.strip()}\n"
+             f"- **Pedido:** {today()}{' · ' + args.quem if args.quem else ''}\n"
+             f"- **RF:** {args.rf or '—'}\n"
+             f"- **Critério:** {args.criterio or 'Dado … Quando … Então …'}\n"
+             f"- **Status:** aberta\n")
+    write(path, text.rstrip() + "\n" + entry)
+    print(f"{path.relative_to(root).as_posix()} — {mid} aberta")
+    if not args.criterio:
+        print("  ! preencha o Critério (Dado/Quando/Então) antes de implementar")
+    return 0
+
+
+STAGE_WORDS = {
+    "specify": ("especificar", "specify", "spec", "prd", "requisit"),
+    "clarify": ("esclarecer", "clarify", "clarificar", "duvida"),
+    "plan": ("planejar", "plan", "techspec", "plano"),
+    "tasks": ("tarefas", "tasks", "backlog"),
+    "implement": ("implementar", "implement", "codar"),
+    "review": ("conferir", "review", "revisar", "revisao"),
+    "docs": ("entregar", "deliver", "release", "docs", "publicar"),
+}
+FILE_WORDS = {
+    "spec": ("spec.md", "especificacao.md", "prd.md", "requisitos.md"),
+    "plan": ("plan.md", "plano.md", "techspec.md", "design.md"),
+    "tasks": ("tasks.md", "tarefas.md", "todo.md"),
+    "estado": ("estado.md", "status.md", "state.md"),
+}
+
+
+def detect_layout(root: Path) -> dict | None:
+    """Procura um SDD próprio (pastas NNN-* com spec/plano/tarefas, ADRs, skills do projeto)."""
+    best = None
+    for base in [root / "specs", *sorted(d for d in root.glob("specs/*") if d.is_dir()),
+                 *sorted(d for d in root.glob("docs/*") if d.is_dir()), root / "docs"]:
+        if not base.is_dir():
+            continue
+        kids = [d for d in base.iterdir() if d.is_dir() and re.match(r"^\d{3}-", d.name)]
+        if len(kids) >= 1 and (best is None or len(kids) > best[1]):
+            best = (base, len(kids), kids)
+    if not best:
+        return None
+    base, _, kids = best
+    names: dict[str, str | None] = {}
+    files = {f.name.lower(): f.name for d in kids for f in d.glob("*.md")}
+    for kind, opts in FILE_WORDS.items():
+        names[kind] = next((files[o] for o in opts if o in files), None)
+    rel = base.relative_to(root).as_posix()
+    cfg = {"features": f"{rel}/{{NNN}}-*", "arquivos": {**DEFAULT_CONFIG["arquivos"], **names}}
+    for cand in ("specs/adr", "docs/adr", "docs/decisions", "adr", "docs/decisoes"):
+        if (root / cand).is_dir() and any((root / cand).glob("*.md")):
+            cfg["decisoes"] = cand
+            break
+    kit_skills = {d.name for d in (root / ".agents/skills").glob("*")} if (root / ".agents/skills").is_dir() else set()
+    fluxo = {}
+    for sk in sorted((root / ".claude/skills").glob("*/SKILL.md")):
+        name = sk.parent.name
+        if name in kit_skills or name.startswith("sdd"):
+            continue
+        tokens = slugify(name).split("-")
+        for stage in ("review", "clarify", "plan", "tasks", "implement", "docs", "specify"):
+            if stage not in fluxo and any(t.startswith(w) for t in tokens for w in STAGE_WORDS[stage]):
+                fluxo[stage] = f"/{name}"
+                break
+    own_names = cfg["arquivos"]["plan"] not in (None, "plan.md") or cfg["arquivos"]["tasks"] not in (None, "tasks.md")
+    if fluxo or own_names or rel != "specs":
+        cfg["modo"] = "adaptado"
+        cfg["fluxo"] = {st: fluxo.get(st) for st in STAGES}
+    else:
+        cfg["modo"] = "kit"
+    return cfg
+
+
+def cmd_adaptar(args) -> int:
+    root = find_root()
+    found = detect_layout(root)
+    if not found:
+        print("Nenhum SDD próprio encontrado: o kit segue no modo padrão (specs/NNN-slug/).")
+        return 0
+    cfg = deep_merge(load_json(root / CONFIG, {}), found)
+    print(json.dumps(cfg, indent=2, ensure_ascii=False))
+    if args.salvar:
+        dump_json(root / CONFIG, deep_merge(load_json(root / CONFIG, {}), found))
+        cmd_sync(root=root, quiet=True)
+        print(f"\n.alicerce/config.json salvo (modo {cfg['modo']}); regras regeneradas.")
+    else:
+        print("\nRevise e rode de novo com --salvar para aplicar.")
     return 0
 
 
@@ -652,6 +879,7 @@ def claude_settings(root: Path, manifest: dict) -> None:
         "PreToolUse": [
             {"matcher": "Bash", "hooks": [hook("guard_bash.py")]},
             {"matcher": "Write|Edit|MultiEdit", "hooks": [hook("guard_secrets.py")]},
+            {"matcher": "Write|Edit|MultiEdit", "hooks": [hook("spec_gate.py")]},
         ],
         "SessionStart": [{"hooks": [hook("session_start.py")]}],
         "UserPromptSubmit": [{"hooks": [hook("prompt_title.py")]}],
@@ -693,15 +921,191 @@ def plugin_provided_skills(root: Path, manifest: dict) -> set[str]:
     return {n for n in manifest.get("integrations", []) if catalog.get(n, {}).get("claude", {}).get("plugin")}
 
 
+def fluxo_text(cfg: dict) -> str:
+    """Bloco 'como o SDD funciona aqui', igual para AGENTS.md e .claude/rules."""
+    f, a = cfg["fluxo"], cfg["arquivos"]
+    feats = cfg["features"].replace("{NNN}", "NNN")
+    mud = a.get("mudancas") or "mudancas.md"
+    if cfg.get("modo") == "adaptado":
+        etapas = " → ".join(f"{st} `{f[st]}`" for st in STAGES if f.get(st)) or "ver o README das specs"
+        arqs = ", ".join(f"{k} `{v}`" for k, v in a.items() if v and k in ("spec", "plan", "tasks", "estado"))
+        return "\n".join([
+            "## SDD neste projeto (modo adaptado)",
+            "Este projeto já tinha SDD próprio; o kit se adapta a ele e **as regras do projeto prevalecem em conflito**.",
+            f"- Etapas: {etapas}.",
+            f"- Funcionalidades em `{feats}/` ({arqs}); decisões em `{cfg['decisoes']}/`.",
+            f"- Código só com item de trabalho: tarefa planejada ou mudança aberta em `{mud}` da funcionalidade "
+            "(`alicerce mudanca <feature> \"<pedido>\"` para ajuste pequeno).",
+            "- O kit cuida de: sessão e estado (`memory/state.md › Agora`), checkpoint, segurança e verificação.",
+        ])
+    return "\n".join([
+        "## SDD neste projeto",
+        f"- **Spec manda no código.** Código só com item de trabalho aprovado da feature ativa: task em "
+        f"`{a['tasks']}`, `{a['quick']}` aprovado ou mudança aberta em `{mud}`.",
+        "- Trilhas: **rápida** `sdd-quick` (bug, ajuste ≤ 1 dia) · **padrão** "
+        f"`{f['specify']}` → `{f['plan']}` → `{f['tasks']}` → `{f['implement']}` → `{f['review']}` · "
+        f"**completa** + `{f['clarify']}`, `sdd-analyze`, `sdd-sync`, `sdd-decision`. Na dúvida: skill `sdd`.",
+        "- Ajuste pequeno numa feature já especificada: `alicerce mudanca <feature> \"<pedido>\"` (sem pasta nova).",
+        f"- Features em `{feats}/`; decisões em `{cfg['decisoes']}/`; constituição em `memory/constitution.md`;"
+        " guidelines em `docs/guidelines/`; mapa do código em `docs/CODEBASE_MAP.md`.",
+        "- Projeto existente sem estrutura: `sdd-onboard`. Projeto novo: `sdd-constitution`.",
+    ])
+
+
+def strip_title(text: str) -> str:
+    lines = text.strip().splitlines()
+    return "\n".join(lines[1:]).strip() if lines and lines[0].startswith("# ") else text.strip()
+
+
+def render_claude_rules(root: Path, cfg: dict, manifest: dict) -> tuple[str, str]:
+    py = manifest.get("python", "python3")
+    rules_dir = root / ".agents/rules"
+    parts = [
+        "<!-- gerado por `alicerce sync` a partir de .agents/ e .alicerce/config.json — não edite aqui -->",
+        "# Kit Alicerce",
+        "",
+        fluxo_text(cfg),
+        "",
+        "## Sessão (skill `sdd-sessao`)",
+        "- O estado chega no início da sessão (seção `## Agora` de `memory/state.md`); não releia o arquivo inteiro.",
+        f"- Agora: só o presente, até 15 linhas curtas e {cfg['agora_max_caracteres']} caracteres "
+        "(Etapa, Próximo passo, Feature ativa, Bloqueios). Histórico vai para `memory/log.md`.",
+        f"- Uma etapa por sessão. Ao fechar etapa/task ou com contexto ≥ 70%: `{py} .agents/bin/alicerce.py agora …` "
+        "+ `alicerce log …`, depois sessão limpa.",
+        "",
+        "## Ferramentas",
+        f"- `{py} .agents/bin/alicerce.py` validate · trace · agora · log · mudanca · handoff · doctor.",
+        "- Busca ampla no código → subagente `explorer`; revisão independente → `spec-reviewer`.",
+        "- Use Plan Mode para planejar; saia dele só com a spec aprovada.",
+    ]
+    for name in ("principios.md", "comportamento.md", "seguranca.md"):
+        src = rules_dir / name
+        if src.is_file():
+            body = strip_title(read(src))
+            title = read(src).strip().splitlines()[0].lstrip("# ").strip()
+            parts += ["", f"# {title}", body]
+    main = "\n".join(parts) + "\n"
+    a = cfg["arquivos"]
+    globs = [cfg["features"].split("{NNN}")[0].rstrip("/") + "/**", cfg["decisoes"].rstrip("/") + "/**"]
+    head = "---\npaths:\n" + "".join(f'  - "{g}"\n' for g in dict.fromkeys(globs)) + "---\n"
+    head += "<!-- gerado por `alicerce sync` — carregado só quando a IA mexe em specs ou decisões -->\n"
+    if cfg.get("modo") == "adaptado":
+        body = "\n".join([
+            "# Artefatos SDD (modo adaptado)",
+            "- Siga o formato que o projeto já usa (veja o README da pasta de specs e uma funcionalidade recente).",
+            f"- Ao terminar uma etapa, atualize o estado da funcionalidade (`{a.get('estado') or 'estado'}`) e o "
+            "`## Agora` (`alicerce agora`).",
+            f"- Ajustes pequenos: uma entrada por pedido em `{a.get('mudancas') or 'mudancas.md'}` "
+            "(`alicerce mudanca`), fechada com `--fechar M-NNN` quando entregue.",
+            "- Decisão técnica nova vira registro na pasta de decisões, não parágrafo solto.",
+        ])
+    else:
+        body = "\n".join([
+            "# Artefatos SDD",
+            "- Crie a partir de `.agents/templates/`; frontmatter obrigatório: `artefato`, `feature`, `versao`, "
+            "`status` (rascunho | aprovado | obsoleto), `baseado_em`.",
+            "- IDs: RF-NNN, RNF-NNN, RN-NNN, T-NNN, M-NNN. Todo RF com Gherkin (Dado/Quando/Então).",
+            "- Mudou artefato aprovado → `alicerce bump <arquivo>` (os que dependem dele ficam desatualizados).",
+            "- Aprovação só depois do \"ok\" do usuário → `alicerce approve <arquivo>`.",
+            "- Antes de concluir a etapa: `alicerce validate --feature NNN` e `alicerce trace NNN` sem erro.",
+            "- Spec sem tecnologia; termo vago vira métrica ou questão em aberto.",
+        ])
+    return main, head + body + "\n"
+
+
+CLAUDE_SKELETON = """# {{PROJECT_NAME}}
+
+Instruções deste projeto que a IA precisa em toda sessão. O kit Alicerce (fluxo SDD, sessão e segurança)
+chega sozinho por `.claude/rules/alicerce.md`: não copie nada dele para cá.
+
+## Comandos
+- Instalar: _(preencher)_
+- Testar: _(preencher)_
+- Rodar: _(preencher)_
+
+## Convenções e restrições
+- _(o que não dá para descobrir lendo o código: limites do ambiente, regras de negócio críticas, LGPD)_
+"""
+
+OLD_CLAUDE_IMPORTS = ("@AGENTS.md", "@.agents/rules/principios.md", "@.agents/rules/comportamento.md",
+                      "@.agents/rules/seguranca.md")
+
+
+def migrate_claude_md(root: Path, manifest: dict) -> list[str]:
+    """Kit ≤ 1.1: bloco/imports no CLAUDE.md. Agora o kit chega por .claude/rules; o CLAUDE.md é do projeto."""
+    notes = []
+    path = root / "CLAUDE.md"
+    stale_new = root / "CLAUDE.md.alicerce-new"
+    if stale_new.is_file():
+        stale_new.unlink()
+        notes.append("CLAUDE.md.alicerce-new removido (o CLAUDE.md agora é só do projeto)")
+    if not path.is_file():
+        return notes
+    text = read(path)
+    orig = text
+    if MARKER_START in text and MARKER_END in text:
+        pre, _, rest = text.partition(MARKER_START)
+        _, _, post = rest.partition(MARKER_END)
+        text = (pre.rstrip() + "\n\n" + post.lstrip()).strip() + "\n"
+    lines = [ln for ln in text.splitlines() if ln.strip() not in OLD_CLAUDE_IMPORTS]
+    if "# Específico do Claude Code" in lines:
+        i = lines.index("# Específico do Claude Code")
+        j = i + 1
+        while j < len(lines) and (lines[j].startswith("- ") or not lines[j].strip()):
+            j += 1
+        lines = lines[:i] + lines[j:]
+    text = "\n".join(lines).strip()
+    if text != orig.strip():
+        if not text:
+            text = render(CLAUDE_SKELETON, {"PROJECT_NAME": manifest.get("project_name", root.name)}).strip()
+        write(path, text + "\n")
+        notes.append("CLAUDE.md: imports/bloco antigo do kit retirados (o kit chega por .claude/rules/alicerce.md)")
+    return notes
+
+
+def ensure_config(root: Path) -> list[str]:
+    if (root / CONFIG).is_file():
+        return []
+    found = detect_layout(root)
+    if found and found.get("modo") == "adaptado":
+        dump_json(root / CONFIG, deep_merge({"_doc": "Configuração do kit neste projeto. Ver docs do Alicerce."}, found))
+        return [f"SDD próprio detectado: modo adaptado ({found['features']}); revise .alicerce/config.json"]
+    dump_json(root / CONFIG, {"_doc": "Configuração do kit neste projeto. Ver docs do Alicerce.", "modo": "kit",
+                              "portao": {"modo": DEFAULT_CONFIG["portao"]["modo"]}})
+    return []
+
+
 def cmd_sync(args=None, root: Path | None = None, quiet: bool = False) -> int:
     root = root or find_root()
     manifest = load_json(root / MANIFEST, {})
     platforms = manifest.get("platforms", ["claude"])
     out = []
+    notes = ensure_config(root)
+    cfg = load_config(root)
+    files = manifest.get("files", {})
+    dirty = False
+    if any(k in files for k in USER_OWNED_FILES | MERGED_FILES):
+        for k in USER_OWNED_FILES | MERGED_FILES:
+            files.pop(k, None)
+        dirty = True
+    agents_path = root / "AGENTS.md"
+    if files.get("AGENTS.md") not in (None, "marked") and agents_path.is_file():
+        # hash gravado por kit ≤ 1.1 (normalização antiga, sem o bloco de fluxo)
+        raw = agents_path.read_bytes().replace(b"\r\n", b"\n").decode("utf-8")
+        if FLUXO_START in raw and FLUXO_END in raw:
+            pre, _, rest = raw.partition(FLUXO_START)
+            raw = pre + FLUXO_START + "\n" + FLUXO_END + rest.partition(FLUXO_END)[2]
+        old_norm = sha256(replace_block(raw, SKILLS_START, SKILLS_END, "").encode("utf-8"))
+        if files["AGENTS.md"] == old_norm:
+            files["AGENTS.md"] = nhash("AGENTS.md", agents_path)
+            dirty = True
+    if dirty:
+        dump_json(root / MANIFEST, manifest)
     agents_md = root / "AGENTS.md"
     if agents_md.is_file():
-        write(agents_md, replace_block(read(agents_md), SKILLS_START, SKILLS_END, render_skill_index(root)))
-        out.append("AGENTS.md (índice de skills)")
+        txt = replace_block(read(agents_md), SKILLS_START, SKILLS_END, render_skill_index(root))
+        write(agents_md, replace_block(txt, FLUXO_START, FLUXO_END, fluxo_text(cfg)))
+        out.append("AGENTS.md")
     if "claude" in platforms:
         skip = plugin_provided_skills(root, manifest)
         cdir = root / ".claude"
@@ -727,7 +1131,11 @@ def cmd_sync(args=None, root: Path | None = None, quiet: bool = False) -> int:
         write(cdir / "skills/README.md", "<!-- gerado por alicerce sync — edite em .agents/skills/ -->\n"
               "# Espelho gerado\nNão edite aqui. Fonte: `.agents/skills/`. Regenerar: `alicerce sync`.\n")
         claude_settings(root, manifest)
-        out.append(".claude/ (skills, agents, settings.json)")
+        main_rules, art_rules = render_claude_rules(root, cfg, manifest)
+        write(cdir / "rules/alicerce.md", main_rules)
+        write(cdir / "rules/alicerce-artefatos.md", art_rules)
+        notes += migrate_claude_md(root, manifest)
+        out.append(".claude/ (rules, skills, agents, settings.json)")
     pointer = ("Siga `AGENTS.md` na raiz do projeto (instruções, trilhas SDD e índice de skills) e as regras em "
                "`.agents/rules/`. Leia um `SKILL.md` só quando for usá-lo.")
     if "cursor" in platforms:
@@ -744,6 +1152,8 @@ def cmd_sync(args=None, root: Path | None = None, quiet: bool = False) -> int:
         out.append("GEMINI.md")
     if not quiet:
         print("sync: " + ", ".join(out))
+    for n in notes:
+        print(f"  • {n}")
     return 0
 
 
@@ -775,7 +1185,8 @@ def normalized(rs: str, data: bytes) -> bytes:
     data = data.replace(b"\r\n", b"\n")
     if rs != "AGENTS.md":
         return data
-    return replace_block(data.decode("utf-8"), SKILLS_START, SKILLS_END, "").encode("utf-8")
+    text = replace_block(data.decode("utf-8"), SKILLS_START, SKILLS_END, "")
+    return replace_block(text, FLUXO_START, FLUXO_END, "").encode("utf-8")
 
 
 def nhash(rs: str, path: Path) -> str | None:
@@ -797,11 +1208,17 @@ def install_tree(kit: Path, root: Path, ctx: dict, manifest: dict, mode: str) ->
         if rs in RENDERED:
             data = render(src_text.decode("utf-8"), ctx).encode("utf-8")
         dst = root / rel
-        if rs in ("AGENTS.md", "CLAUDE.md") and dst.exists() and MARKER_START in read(dst) or (
-                mode == "init" and rs in ("AGENTS.md", "CLAUDE.md") and dst.exists()):
+        if rs in USER_OWNED_FILES:
+            if not dst.exists():
+                write(dst, data.decode("utf-8"))
+                summary["criados"].append(rs)
+            continue
+        if rs == "AGENTS.md" and dst.exists() and (MARKER_START in read(dst) or mode == "init"):
             merged = merge_marked(read(dst), data.decode("utf-8"))
-            if rs == "AGENTS.md" and SKILLS_START not in merged:
+            if SKILLS_START not in merged:
                 merged = merged.replace(MARKER_END, f"{SKILLS_START}\n{SKILLS_END}\n{MARKER_END}")
+            if FLUXO_START not in merged:
+                merged = merged.replace(MARKER_END, f"{FLUXO_START}\n{FLUXO_END}\n{MARKER_END}")
             write(dst, merged)
             new_hashes[rs] = "marked"
             summary["mesclados"].append(rs)
@@ -829,7 +1246,7 @@ def install_tree(kit: Path, root: Path, ctx: dict, manifest: dict, mode: str) ->
                 summary["conflitos"].append(rs)
                 new_hashes[rs] = old_hashes.get(rs, cur_hash)
                 continue
-        if not is_user_owned(rs):
+        if not is_user_owned(rs) and rs not in MERGED_FILES:
             new_hashes[rs] = sha256(normalized(rs, data))
     if mode == "update":
         for rs, h in old_hashes.items():
@@ -884,9 +1301,9 @@ def cmd_init(args) -> int:
     summary = install_tree(kit, target, ctx, manifest, "init")
     copy_self(target, SCRIPT)
     dump_json(target / MANIFEST, manifest)
-    cmd_sync(root=target, quiet=True)
     print(f"Alicerce v{kit_version} instalado em {target} — projeto {scenario}")
     print_summary(summary)
+    cmd_sync(root=target)
     print("\nPróximos passos:")
     print(f"  1. cd {target}")
     print(f"  2. {manifest['python']} .agents/bin/alicerce.py ext install   # skills externas (git) + plugins declarados")
@@ -928,9 +1345,11 @@ def cmd_update(args) -> int:
         # sync com o CLI recém-instalado (o processo atual ainda roda o código antigo)
         res = subprocess.run([sys.executable, str(root / ".agents/bin/alicerce.py"), "sync"], cwd=root,
                              capture_output=True, text=True)
+        print_summary(summary)
         if res.returncode != 0:
             print(f"! sync falhou; rode manualmente 'alicerce sync'\n{res.stderr.strip()}")
-        print_summary(summary)
+        else:
+            print(res.stdout.rstrip())
         changelog = kit.parent / "CHANGELOG.md"
         if changelog.is_file():
             print("\nVeja o que mudou em CHANGELOG.md do kit.")
@@ -1104,6 +1523,22 @@ def version_tuple(v: str) -> tuple:
     return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
+def git_days_behind(root: Path, path: str, others: list[str]) -> int | None:
+    """Dias entre o último commit de `path` e o último commit em `others` (None sem git)."""
+    def last(target: str) -> int | None:
+        try:
+            out = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%ct", "--", target],
+                                 capture_output=True, text=True, timeout=10).stdout.strip()
+            return int(out) if out else None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+    mine = last(path)
+    theirs = [t for t in (last(o) for o in others) if t]
+    if mine is None or not theirs:
+        return None
+    return max(0, (max(theirs) - mine) // 86400)
+
+
 def cmd_doctor(args) -> int:
     root = find_root()
     errors = warns = 0
@@ -1134,14 +1569,39 @@ def cmd_doctor(args) -> int:
             err(f"faltando {rel}")
     if sys.version_info < (3, 10):
         warn("Python < 3.10: atualize")
+    cfg = load_config(root)
+    print(f"  · modo {cfg.get('modo')} · features em {cfg['features']} · portão {cfg['portao'].get('modo')}")
     state = root / "memory/state.md"
     if state.is_file():
         txt = read(state)
         agora = section_text(txt, "## Agora")
-        n = len([ln for ln in agora.splitlines() if ln.strip()])
-        (warn if n > 15 else ok)(f"state.md › Agora com {n} linha(s) (limite 15)")
+        lines_ag = [ln for ln in agora.splitlines() if ln.strip()]
+        chars = sum(len(ln) for ln in lines_ag)
+        limit = int(cfg.get("agora_max_caracteres") or 1500)
+        if len(lines_ag) > 15 or chars > limit:
+            warn(f"state.md › Agora com {len(lines_ag)} linhas e {chars} caracteres (limite 15 / {limit}): "
+                 "deixe só o presente e mova o resto para memory/log.md")
+        else:
+            ok(f"state.md › Agora com {len(lines_ag)} linhas e {chars} caracteres")
+        for field in ("Etapa", "Próximo passo", "Feature ativa"):
+            if not re.search(rf"^- {field}:", agora, re.MULTILINE):
+                warn(f"Agora sem a linha '- {field}:' (hooks e título da sessão dependem dela; use `alicerce agora`)")
         if len(txt.splitlines()) > 150:
             warn("state.md passou de 150 linhas: mova histórico para memory/log.md")
+        stale = git_days_behind(root, "memory/state.md", [cfg["features"].split("{NNN}")[0].rstrip("/") or "specs"])
+        if stale is not None and stale >= 1:
+            warn(f"memory/state.md está {stale} dia(s) atrás das últimas mudanças em specs: o próximo início de "
+                 "sessão vai receber um estado velho. Atualize com `alicerce agora`.")
+    if cfg.get("modo") == "kit":
+        for folder in feature_dirs(root, cfg):
+            arts = {p.name for p in folder.glob("*.md")}
+            log_txt = read(root / "memory/log.md") if (root / "memory/log.md").is_file() else ""
+            worked = re.search(rf"· {re.escape(folder.name)} · (implement|quick)", log_txt)
+            items = arts & {cfg["arquivos"]["tasks"], cfg["arquivos"]["quick"], cfg["arquivos"]["mudancas"]}
+            if worked and not items:
+                warn(f"{folder.name}: há implementação no log, mas nenhum tasks/quick/mudancas — trabalho fora do fluxo")
+            if items and not any(n.startswith("review") for n in arts) and worked:
+                warn(f"{folder.name}: implementado sem nenhum review-*.md (rode sdd-review)")
     const = root / "memory/constitution.md"
     if const.is_file() and "_(uma ou duas frases" in read(const):
         warn("constituição sem Propósito: rode sdd-constitution (novo) ou sdd-onboard (existente)")
@@ -1151,6 +1611,15 @@ def cmd_doctor(args) -> int:
         (ok if idx in read(agents_md) else warn)("índice de skills no AGENTS.md" +
                                                 ("" if idx in read(agents_md) else " desatualizado: rode sync"))
     if "claude" in manifest.get("platforms", []):
+        if not (root / ".claude/rules/alicerce.md").is_file():
+            err("faltando .claude/rules/alicerce.md: o Claude Code não vê o kit (rode sync)")
+        else:
+            ok("Claude Code carrega o kit por .claude/rules/alicerce.md")
+        cmd = root / "CLAUDE.md"
+        if cmd.is_file() and any(ln.strip() in OLD_CLAUDE_IMPORTS for ln in read(cmd).splitlines()):
+            warn("CLAUDE.md ainda importa AGENTS.md/regras do kit: conteúdo carregado em dobro (rode sync)")
+        elif not cmd.is_file():
+            warn("sem CLAUDE.md: o Claude Code vai ler o AGENTS.md inteiro além das regras (crie um CLAUDE.md curto)")
         skip = plugin_provided_skills(root, manifest)
         stale = [sk.parent.name for sk in (root / ".agents/skills").glob("*/SKILL.md")
                  if sk.parent.name not in skip and
@@ -1334,6 +1803,21 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("handoff", help="texto de retomada para uma sessão nova")
     s.add_argument("--arquivo", help="salvar em arquivo (ex.: .alicerce/cache/handoff.md) em vez de imprimir")
     s.set_defaults(fn=cmd_handoff)
+
+    s = sub.add_parser("mudanca", help="ajuste pequeno numa feature já especificada")
+    s.add_argument("feature")
+    s.add_argument("titulo", nargs="?")
+    s.add_argument("--rf", help="RF afetado (ex.: RF-009, ou 'novo')")
+    s.add_argument("--criterio", help="Dado … Quando … Então …")
+    s.add_argument("--quem", help="quem pediu")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--fechar", metavar="M-NNN")
+    g.add_argument("--descartar", metavar="M-NNN")
+    s.set_defaults(fn=cmd_mudanca)
+
+    s = sub.add_parser("adaptar", help="ajusta o kit a um SDD próprio já existente no projeto")
+    s.add_argument("--salvar", action="store_true")
+    s.set_defaults(fn=cmd_adaptar)
 
     s = sub.add_parser("doctor", help="diagnóstico")
     s.set_defaults(fn=cmd_doctor)

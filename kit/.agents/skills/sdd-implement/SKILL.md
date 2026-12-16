@@ -5,7 +5,8 @@ description: Implementa UMA task aprovada (ou uma mudança da trilha rápida) co
 # sdd-implement — uma task por vez
 
 ## Gate
-`tasks.md` aprovado (ou `quick.md` aprovado). Na trilha completa, canvas aprovado.
+`tasks.md` aprovado com task pendente, `quick.md` aprovado, ou mudança aberta em `mudancas.md`.
+Na trilha completa, canvas aprovado. O hook `spec_gate` avisa (ou bloqueia, se configurado) edição de código sem isso.
 Sem gate → pare e diga qual etapa falta. Não implemente "só um pouquinho" sem spec.
 
 ## Contexto mínimo (nesta ordem)
@@ -24,7 +25,7 @@ Sem gate → pare e diga qual etapa falta. Não implemente "só um pouquinho" se
 6. Encontrou algo que a spec não cobre? **Pare e pergunte.** Se a resposta mudar requisito → `sdd-sync`.
 
 ## Fechamento
-- Marque a task `Status: feita` em `tasks.md` (e no canvas O, se houver).
+- Marque a task `Status: feita` em `tasks.md` (e no canvas O, se houver), ou feche a mudança com `alicerce mudanca <feature> --fechar M-NNN`.
 - Chat: arquivos tocados (uma linha cada) + critérios verificados. Sem colar código.
 - `alicerce log NNN implement "T-001 feita"`; `## Agora` → próxima task ou `sdd-review`.
 - Fim de um bloco de tasks ou da feature → `sdd-review`.

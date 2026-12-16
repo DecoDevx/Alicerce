@@ -6,6 +6,12 @@ description: Adota o SDD em um projeto que já tem código. Mapeia o código (ca
 
 Objetivo: chegar ao nível **spec-anchored** — código e specs convivendo — sem reescrever nada.
 
+## Fase 0 — O projeto já tem SDD próprio?
+Rode `python .agents/bin/alicerce.py adaptar`. Se ele achar pastas de funcionalidades, plano/tarefas ou skills
+de fluxo do projeto, mostre o resultado ao usuário e, com o ok, rode `adaptar --salvar`.
+No **modo adaptado** o kit se encaixa no que existe: não crie `specs/NNN-*` paralelas, não duplique constituição
+nem guidelines (aponte para os do projeto em `memory/constitution.md`), e pule as fases 3 e 5.
+
 ## Fase 1 — Mapa do código (silenciosa)
 1. Se `docs/CODEBASE_MAP.md` existe e é recente, use-o.
 2. Senão, no Claude Code com o plugin **cartographer**: rode `/cartographer`. Ele gera `docs/CODEBASE_MAP.md`.
@@ -32,6 +38,11 @@ Fora do Claude Code: rode `python .agents/bin/alicerce.py ext plan` e mostre o q
 Para cada funcionalidade crítica que o usuário apontar: crie `specs/000-<nome>/spec.md` com
 `status: aprovado`, RFs extraídos do comportamento atual (engenharia reversa) e Gherkin do que já acontece.
 Isso vira a base para mudanças futuras via `sdd-specify` (bump de versão).
+
+## CLAUDE.md
+O `CLAUDE.md` é do projeto: comandos, convenções e restrições que valem em toda sessão, curto (ideal < 60 linhas).
+Estado, histórico e versões não entram nele: vão para `memory/state.md › Agora` e `memory/log.md`.
+O kit chega ao Claude por `.claude/rules/alicerce.md`; não copie regras do kit para o `CLAUDE.md`.
 
 ## Handoff
 `memory/log.md` + `## Agora` → próximo passo: primeira feature com `sdd` ou `sdd-specify`.

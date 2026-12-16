@@ -39,6 +39,23 @@ Specs, memória e código ficam intactos. Para não atrapalhar o que está em cu
 Prefira customizar **acrescentando** (nova regra em arquivo próprio, nova skill com nome próprio) a editar
 arquivos do kit. Menos conflito em todo update.
 
+## Configuração por projeto (`.alicerce/config.json`)
+
+Arquivo do projeto (o update nunca sobrescreve). Chaves principais:
+
+| Chave | Padrão | Para quê |
+|---|---|---|
+| `modo` | `kit` | `adaptado` quando o projeto já tem SDD próprio |
+| `features` | `specs/{NNN}-*` | onde ficam as pastas das funcionalidades |
+| `arquivos` | spec.md, plan.md, tasks.md, quick.md, mudancas.md | nomes por etapa; `estado` para arquivo de estado por feature |
+| `decisoes` | `docs/decisions` | pasta dos registros de decisão |
+| `fluxo` | `sdd-*` | comando de cada etapa (no modo adaptado, os do projeto) |
+| `portao.modo` | `aviso` | `aviso`, `bloqueio` ou `desligado` |
+| `portao.livres` | — | padrões de arquivo que não passam pelo portão |
+| `agora_max_caracteres` | 1500 | tamanho máximo da seção Agora |
+
+Depois de editar: `alicerce sync`.
+
 ## Criar uma skill
 
 1. `kit/.agents/skills/<nome>/SKILL.md` com frontmatter:

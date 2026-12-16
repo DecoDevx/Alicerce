@@ -58,7 +58,8 @@ class Base(unittest.TestCase):
 class TestInit(Base):
     def test_greenfield(self):
         p = self.init()
-        for rel in ("AGENTS.md", "CLAUDE.md", "memory/state.md", ".agents/bin/alicerce.py",
+        for rel in ("AGENTS.md", "CLAUDE.md", "memory/state.md", ".agents/bin/alicerce.py", ".claude/rules/alicerce.md",
+                    ".claude/rules/alicerce-artefatos.md", ".alicerce/config.json",
                     ".claude/settings.json", ".claude/skills/sdd/SKILL.md", ".claude/agents/explorer.md"):
             self.assertTrue((p / rel).is_file(), rel)
         state = (p / "memory/state.md").read_text()
@@ -80,8 +81,8 @@ class TestInit(Base):
         code, out = cli("init", "--path", str(p))
         self.assertEqual(code, 0, out)
         claude = (p / "CLAUDE.md").read_text()
-        self.assertIn("Use tabs.", claude)
-        self.assertIn(alicerce.MARKER_START, claude)
+        self.assertEqual(claude, "# Regras antigas\nUse tabs.\n", "CLAUDE.md do projeto não pode ser alterado")
+        self.assertTrue((p / ".claude/rules/alicerce.md").is_file())
         self.assertIn("sdd-onboard", (p / "memory/state.md").read_text())
         gi = (p / ".gitignore").read_text()
         self.assertIn("node_modules/", gi)
@@ -211,7 +212,7 @@ class TestUpdate(Base):
         conflitos = out.split("conflitos")[-1] if "conflitos" in out else ""
         self.assertIn("seguranca.md", conflitos)
         self.assertNotIn("principios.md", conflitos)
-        self.assertNotIn("AGENTS.md", conflitos)
+        self.assertNotIn("AGENTS.md", conflitos.split("sync:")[0])
         self.assertEqual(json.loads((p / ".alicerce/manifest.json").read_text())["kit_version"], "1.1.0")
 
 
@@ -390,6 +391,158 @@ class TestSessao(Base):
         self.assertEqual(data["statusLine"]["command"], "minha-linha.sh")
 
 
+class TestV12(Base):
+    OLD_CLAUDE = ("@AGENTS.md\n@.agents/rules/principios.md\n@.agents/rules/comportamento.md\n@.agents/rules/seguranca.md\n\n"
+                  "# Específico do Claude Code\n- A seção Agora já chega pelo hook.\n- Skills do kit aparecem como /sdd.\n")
+
+    def test_greenfield_claude_loading(self):
+        p = self.init()
+        claude = (p / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn("@AGENTS.md", claude)
+        rules = (p / ".claude/rules/alicerce.md").read_text(encoding="utf-8")
+        for frag in ("## SDD neste projeto", "Mudanças cirúrgicas", "## Nunca", "alicerce mudanca"):
+            self.assertIn(frag, rules)
+        art = (p / ".claude/rules/alicerce-artefatos.md").read_text(encoding="utf-8")
+        self.assertTrue(art.startswith("---\npaths:\n"))
+        self.assertIn('"specs/**"', art)
+        self.assertIn("## SDD neste projeto", (p / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((p / ".alicerce/config.json").read_text())["modo"], "kit")
+
+    def test_migrates_old_claude_md(self):
+        p = self.init()
+        (p / "CLAUDE.md").write_text(self.OLD_CLAUDE, encoding="utf-8")
+        (p / "CLAUDE.md.alicerce-new").write_text("x", encoding="utf-8")
+        code, out = cli("sync", cwd=p)
+        self.assertIn("imports/bloco antigo", out)
+        claude = (p / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn("@AGENTS.md", claude)
+        self.assertIn("## Comandos", claude)
+        self.assertFalse((p / "CLAUDE.md.alicerce-new").exists())
+        # projeto com conteúdo próprio + bloco marcado: só o bloco sai
+        (p / "CLAUDE.md").write_text("# Meu projeto\nUse tabs.\n\n" + alicerce.MARKER_START + "\n@AGENTS.md\n"
+                                     + alicerce.MARKER_END + "\n", encoding="utf-8")
+        cli("sync", cwd=p)
+        self.assertEqual((p / "CLAUDE.md").read_text(encoding="utf-8"), "# Meu projeto\nUse tabs.\n")
+
+    def make_own_sdd(self, p):
+        base = p / "specs/funcionalidades"
+        for n, files in (("055-relatorio", ("spec.md", "plano.md", "tarefas.md", "estado.md")),
+                         ("056-onedrive", ("spec.md", "estado.md"))):
+            (base / n).mkdir(parents=True)
+            for f in files:
+                (base / n / f).write_text(f"# {n} · {f}\n- linha 1\n- linha 2\n", encoding="utf-8")
+        (p / "specs/adr").mkdir()
+        (p / "specs/adr/ADR-001-x.md").write_text("# ADR-001\n", encoding="utf-8")
+        for sk in ("especificar", "planejar", "tarefas", "implementar", "conferir-spec", "entregar", "topico"):
+            (p / ".claude/skills" / sk).mkdir(parents=True)
+            (p / ".claude/skills" / sk / "SKILL.md").write_text(f"---\nname: {sk}\ndescription: x\n---\n", encoding="utf-8")
+        (p / "app.js").write_text("1\n", encoding="utf-8")
+        (p / "CLAUDE.md").write_text("# Projeto próprio\n", encoding="utf-8")
+
+    def test_adapted_mode(self):
+        p = self.tmp / "proprio"
+        self.make_own_sdd(p)
+        code, out = cli("init", "--path", str(p))
+        self.assertEqual(code, 0, out)
+        self.assertIn("modo adaptado", out)
+        cfg = json.loads((p / ".alicerce/config.json").read_text())
+        self.assertEqual(cfg["features"], "specs/funcionalidades/{NNN}-*")
+        self.assertEqual(cfg["arquivos"]["plan"], "plano.md")
+        self.assertEqual(cfg["arquivos"]["estado"], "estado.md")
+        self.assertEqual(cfg["decisoes"], "specs/adr")
+        self.assertEqual(cfg["fluxo"]["specify"], "/especificar")
+        self.assertEqual(cfg["fluxo"]["review"], "/conferir-spec")
+        self.assertEqual(cfg["fluxo"]["docs"], "/entregar")
+        rules = (p / ".claude/rules/alicerce.md").read_text(encoding="utf-8")
+        self.assertIn("modo adaptado", rules)
+        self.assertIn("`/especificar`", rules)
+        self.assertEqual((p / "CLAUDE.md").read_text(encoding="utf-8"), "# Projeto próprio\n")
+        self.assertEqual(cli("validate", "--all", cwd=p)[0], 0)
+        code, out = cli("trace", "055", cwd=p)
+        self.assertEqual(code, 0)
+        self.assertIn("não usa IDs RF", out)
+        self.assertEqual(cli("new", "x", cwd=p)[0], 1)
+        code, out = cli("mudanca", "056", "aviso de conflito", "--criterio", "Dado … Quando … Então …", cwd=p)
+        self.assertEqual(code, 0, out)
+        self.assertIn("M-001 aberta", out)
+        cli("agora", "--feature", "056-onedrive", cwd=p)
+        code, out = cli("handoff", cwd=p)
+        self.assertIn("## Fim de estado.md", out)
+        self.assertIn("## Mudanças abertas", out)
+
+    def test_mudanca_lifecycle_and_validation(self):
+        p = self.init()
+        shutil.copytree(EXAMPLE, p / "specs/001-recuperar-senha")
+        cli("mudanca", "001", "botão maior", "--rf", "RF-001", "--criterio", "Dado x Quando y Então z", cwd=p)
+        cli("mudanca", "001", "texto do e-mail", cwd=p)
+        mud = p / "specs/001-recuperar-senha/mudancas.md"
+        self.assertIn("baseado_em: [spec@1]", mud.read_text(encoding="utf-8"))
+        self.assertEqual(cli("validate", str(mud), cwd=p)[0], 0)
+        cli("mudanca", "001", "--fechar", "M-001", cwd=p)
+        txt = mud.read_text(encoding="utf-8")
+        self.assertRegex(txt, r"### M-001[^#]*\*\*Status:\*\* feita")
+        self.assertRegex(txt, r"### M-002[^#]*\*\*Status:\*\* aberta")
+
+    def gate(self, root, path, session="s1"):
+        code, out = hook("spec_gate.py", {"session_id": session, "tool_input": {"file_path": str(root / path)}},
+                         {"CLAUDE_PROJECT_DIR": str(root)})
+        self.assertEqual(code, 0)
+        return json.loads(out)["hookSpecificOutput"] if out.strip() else None
+
+    def test_spec_gate(self):
+        p = self.init()
+        shutil.copytree(EXAMPLE, p / "specs/001-recuperar-senha")
+        self.assertIsNone(self.gate(p, "specs/001-recuperar-senha/spec.md"))   # specs são livres
+        out = self.gate(p, "src/app.py")
+        self.assertIn("nenhuma 'Feature ativa'", out["additionalContext"])
+        self.assertIsNone(self.gate(p, "src/app.py"))                           # avisa uma vez por sessão
+        cli("agora", "--feature", "001-recuperar-senha", cwd=p)
+        self.assertIsNone(self.gate(p, "src/app.py", "s2"))                     # tasks aprovadas e pendentes
+        tasks = p / "specs/001-recuperar-senha/tasks.md"
+        tasks.write_text(tasks.read_text(encoding="utf-8").replace("**Status:** pendente", "**Status:** feita"),
+                         encoding="utf-8")
+        out = self.gate(p, "src/app.py", "s3")
+        self.assertIn("sem task pendente", out["additionalContext"])
+        cfgp = p / ".alicerce/config.json"
+        cfg = json.loads(cfgp.read_text())
+        cfg["portao"]["modo"] = "bloqueio"
+        cfgp.write_text(json.dumps(cfg))
+        out = self.gate(p, "src/app.py", "s4")
+        self.assertEqual(out["permissionDecision"], "deny")
+        cli("mudanca", "001", "ajuste", "--criterio", "Dado x Quando y Então z", cwd=p)
+        self.assertIsNone(self.gate(p, "src/app.py", "s5"))
+
+    def test_settings_have_gate(self):
+        p = self.init()
+        data = json.loads((p / ".claude/settings.json").read_text(encoding="utf-8"))
+        cmds = [h["command"] for g in data["hooks"]["PreToolUse"] for h in g["hooks"]]
+        self.assertTrue(any("spec_gate.py" in c for c in cmds))
+
+    def test_yaml_multiline_description(self):
+        fm = alicerce.parse_fm("---\nname: humanizer\ndescription: |\n  Primeira linha.\n  Use quando X.\nlicense: MIT\n---\n")
+        self.assertEqual(fm["description"], "Primeira linha. Use quando X.")
+        self.assertEqual(fm["license"], "MIT")
+
+    def test_doctor_flags_bloated_and_stale_state(self):
+        p = self.init()
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+               "GIT_COMMITTER_EMAIL": "t@t"}
+        def commit(msg, date):
+            e = {**env, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+            subprocess.run(["git", "add", "-A"], cwd=p, check=True, env=e)
+            subprocess.run(["git", "commit", "-qm", msg], cwd=p, check=True, env=e)
+        subprocess.run(["git", "init", "-q"], cwd=p, check=True)
+        commit("init", "2026-12-01T10:00:00")
+        shutil.copytree(EXAMPLE, p / "specs/001-recuperar-senha")
+        commit("spec", "2026-12-05T10:00:00")
+        state = p / "memory/state.md"
+        state.write_text(state.read_text(encoding="utf-8").replace("## Features", "- " + "x" * 2000 + "\n\n## Features"),
+                         encoding="utf-8")
+        code, out = cli("doctor", cwd=p)
+        self.assertIn("caracteres (limite 15 / 1500)", out)
+        self.assertIn("dia(s) atrás", out)
+
+
 class TestCosts(Base):
     def test_costs(self):
         p = self.init()
@@ -429,10 +582,11 @@ class TestKitContent(unittest.TestCase):
                 self.assertIn(n, cat["integrations"], f"{prof}: {n}")
 
     def test_always_on_context_is_small(self):
-        files = ["AGENTS.md", "CLAUDE.md", ".agents/rules/principios.md", ".agents/rules/comportamento.md",
-                 ".agents/rules/seguranca.md"]
-        words = sum(len((REPO / "kit" / f).read_text().split()) for f in files)
-        self.assertLess(words, 2000, f"contexto sempre carregado com {words} palavras")
+        with tempfile.TemporaryDirectory() as d:
+            cli("init", "--path", d)
+            words = sum(len((Path(d) / f).read_text(encoding="utf-8").split())
+                        for f in ("CLAUDE.md", ".claude/rules/alicerce.md"))
+        self.assertLess(words, 1800, f"contexto sempre carregado no Claude com {words} palavras")
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ description: Roteador do SDD. Lê o estado do projeto, escolhe a trilha (rápida
 # sdd — roteador
 
 ## Passos
+0. Modo do projeto: `.alicerce/config.json` › `modo`. Em **adaptado**, o projeto tem SDD próprio: use as etapas
+   e pastas descritas em `.claude/rules/alicerce.md` (ou no bloco de fluxo do `AGENTS.md`) e não crie estrutura paralela.
 1. Leia `memory/state.md` (seção `## Agora` e tabela Features). Não leia mais nada ainda.
 2. Classifique a situação:
    | Situação | Ação |
@@ -12,6 +14,7 @@ description: Roteador do SDD. Lê o estado do projeto, escolhe a trilha (rápida
    | `memory/constitution.md` com Propósito vazio e código existente | `sdd-onboard` |
    | `memory/constitution.md` com Propósito vazio e repositório vazio | `sdd-constitution` |
    | Pedido novo do usuário | escolher trilha (abaixo) e rodar a 1ª etapa |
+   | Ajuste pequeno numa feature já especificada | `alicerce mudanca <feature> "<pedido>" --criterio "…"`, depois implementar |
    | Feature em andamento | próxima etapa da tabela de fluxo |
 3. Escolha da trilha — pergunte só se não der para inferir:
    - **Rápida**: correção ou ajuste pequeno, sem contrato/modelo de dados novo, ≤ 1 dia → `sdd-quick`.

@@ -1,4 +1,6 @@
-# Quebra de linha LF em todo SO: hashes do kit iguais em Windows, macOS e Linux
-* text=auto eol=lf
-*.zip binary
-*.png binary
+# Arquivos do kit com quebra de linha LF em todo SO (o resto do projeto segue as regras dele)
+.agents/** text eol=lf
+.alicerce/** text eol=lf
+.claude/rules/** text eol=lf
+memory/** text eol=lf
+AGENTS.md text eol=lf

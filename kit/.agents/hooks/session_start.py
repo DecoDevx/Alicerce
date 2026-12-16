@@ -7,7 +7,10 @@
 
 import sys
 
-from _estado import MAX_AGORA, agora_lines, emit, may_set_title, project_root, read_event, session_title
+from _estado import (MAX_AGORA, agora_lines, emit, load_config, may_set_title, project_root, read_event,
+                     session_title, state_lag_days)
+
+MAX_LINE = 300
 
 
 def main() -> int:
@@ -19,8 +22,17 @@ def main() -> int:
         return 0
     if not lines:
         return 0
-    if len(lines) > MAX_AGORA:
-        lines = lines[:MAX_AGORA] + [f"- (seção Agora tem {len(lines)} linhas; resuma para ≤ 15)"]
+    cfg = load_config(root)
+    limit = int(cfg.get("agora_max_caracteres") or 1500)
+    total = sum(len(ln) for ln in lines)
+    lines = [ln if len(ln) <= MAX_LINE else ln[:MAX_LINE] + "…" for ln in lines[:MAX_AGORA]]
+    if total > limit or len(lines) >= MAX_AGORA:
+        lines.append(f"- ATENÇÃO: a seção Agora tem {total} caracteres (limite {limit}). Antes de começar, "
+                     "resuma-a (só o presente) e mova o histórico para memory/log.md (skill sdd-sessao).")
+    lag = state_lag_days(root, cfg) if event.get("source", "startup") in ("startup", "resume") else 0
+    if lag >= 1:
+        lines.append(f"- ATENÇÃO: este Agora está {lag} dia(s) atrás das últimas mudanças em specs. Confira o estado "
+                     "real (estado da funcionalidade, git log) e atualize com `alicerce agora` antes de seguir.")
     context = ("Estado SDD do projeto (memory/state.md › Agora):\n" + "\n".join(lines) +
                "\nUse a skill `sdd` se não houver tarefa definida. Uma etapa por sessão (skill `sdd-sessao`).")
     out = {"hookEventName": "SessionStart", "additionalContext": context}

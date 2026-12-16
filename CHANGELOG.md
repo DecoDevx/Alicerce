@@ -2,6 +2,29 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.2.0] — 2026-12-16
+Correções a partir do uso real em dois projetos (um com SDD próprio, outro iniciado com o kit).
+### Corrigido
+- **O Claude Code deixava de ver o kit** quando o `CLAUDE.md` era do projeto (sem `@AGENTS.md`). Agora o kit chega
+  por `.claude/rules/alicerce.md` (sempre carregado) e `.claude/rules/alicerce-artefatos.md` (só ao mexer em specs).
+  O `CLAUDE.md` passa a ser só do projeto: o kit cria um esqueleto se faltar e nunca mais o altera.
+- Descrição de skill em YAML multilinha (`description: |`) aparecia como "/" no índice.
+- `.gitignore`/`.gitattributes` mesclados apareciam como "alterados localmente" no doctor.
+- `.gitattributes` do kit forçava LF no projeto inteiro; agora vale só para os arquivos do kit.
+### Adicionado
+- **Modo adaptado** (`.alicerce/config.json`, `alicerce adaptar`): para projetos que já têm SDD próprio. Detecta
+  pasta de funcionalidades, nomes de arquivos (spec/plano/tarefas/estado), pasta de decisões e as skills de fluxo do
+  projeto; regras, validate, trace, handoff e hooks passam a usar esse layout. Detectado sozinho no init/update.
+- **Portão da spec** (hook `spec_gate.py`): editar código sem item de trabalho da feature ativa gera aviso
+  (padrão) ou bloqueio (`portao.modo`).
+- **Mudanças** (`alicerce mudanca`, `mudancas.md`): ajuste pequeno numa feature já especificada, com critério e status.
+- Início de sessão avisa quando o Agora passou do limite de caracteres ou está dias atrás das specs.
+- Doctor: Agora sem as linhas padrão, estado atrasado em relação às specs (git), implementação sem item de trabalho
+  e sem review, CLAUDE.md com imports antigos.
+### Alterado
+- Título da sessão usa só o ID da feature.
+- Referências do README: só projetos abertos conhecidos.
+
 ## [1.1.0] — 2026-12-09
 ### Adicionado
 - Organização da sessão pela própria IA (skill `sdd-sessao`): uma etapa por sessão, checkpoint antes de

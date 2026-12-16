@@ -51,6 +51,9 @@ python3 .agents/bin/alicerce.py ext plan        # mostra comandos de plugin para
   (`.agents/INTEGRACOES.md`). Instale só se o usuário pedir.
 
 ### 6. Primeira etapa SDD
+Se a saída do init disser "SDD próprio detectado: modo adaptado", mostre ao usuário o `.alicerce/config.json`
+e confirme que as pastas e comandos estão certos. Nesse modo, use o fluxo do projeto; não crie `specs/NNN-*`.
+
 Leia `AGENTS.md` e rode a skill `sdd` (roteador):
 - Projeto com código → `sdd-onboard` (mapa do código, guidelines descritivos, automações).
 - Projeto vazio → `sdd-constitution` (princípios e stack por entrevista curta).

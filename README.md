@@ -35,6 +35,10 @@ O Alicerce resolve também o que costuma travar a adoção:
 | Atualizar o kit quebra customizações | `update` com hash por arquivo: o que você mudou nunca é sobrescrito |
 | Skills de terceiros mudam sem aviso | `ext install` grava commit e hash em lockfile; `ext verify` e o CI acusam diferença |
 | Projeto já existente | `sdd-onboard` mapeia o código e cria guidelines a partir do que existe |
+| Projeto que já tem SDD próprio | **modo adaptado**: o kit detecta as pastas, arquivos e comandos do projeto e se encaixa neles, sem estrutura paralela |
+| A IA pula etapas e sai codando | **portão da spec**: editar código sem task, quick ou mudança aberta gera aviso (ou bloqueio, se você quiser) |
+| Ajustes pequenos viram bagunça ou passam sem registro | `alicerce mudanca`: um pedido por entrada em `mudancas.md` da feature, sem pasta nova |
+| O Claude não carrega o kit quando o CLAUDE.md é do projeto | o kit chega por `.claude/rules/`, independente do CLAUDE.md, que fica só com o que é do projeto |
 
 ## O fluxo
 
@@ -62,7 +66,7 @@ Cada seta é um **gate**: o artefato anterior precisa estar `aprovado` e passar 
 ```
 meu-projeto/
 ├── AGENTS.md              # entrada para qualquer IA (≈ 50 linhas + índice de skills gerado)
-├── CLAUDE.md              # importa AGENTS.md e regras; extras do Claude Code
+├── CLAUDE.md              # do projeto: comandos e convenções (o kit não mexe se já existir)
 ├── .agents/               # FONTE CANÔNICA (edite aqui)
 │   ├── rules/             # princípios, comportamento/tokens, segurança — sempre ativos
 │   ├── skills/            # 16 skills sdd-* + skills externas vendorizadas
@@ -71,7 +75,8 @@ meu-projeto/
 │   ├── hooks/             # segurança, estado da sessão, título, compactação, checkpoint, status line
 │   ├── integrations.json  # catálogo de plugins/skills externos com risco e comandos
 │   └── bin/alicerce.py    # CLI (cópia do kit)
-├── .claude/               # GERADO por `sync`: skills, agents, settings.json (hooks, permissões, plugins)
+├── .claude/               # GERADO por `sync`: rules/alicerce*.md, skills, agents, settings.json
+├── .alicerce/config.json  # modo (kit | adaptado), pastas, nomes de arquivos, portão
 ├── memory/
 │   ├── constitution.md    # princípios estáveis
 │   ├── state.md           # onde estamos (seção "Agora" ≤ 15 linhas)
@@ -110,6 +115,8 @@ estão resumidos em `rules/principios.md`, então o kit continua funcionando sem
 | `trace <N> [--code src]` | RF → plano → tasks (→ código/testes) |
 | `approve` / `bump` | aprova artefato (checa origem) / nova versão e aviso do que ficou desatualizado |
 | `log` | registra etapa em `memory/log.md` |
+| `mudanca` | ajuste pequeno numa feature já especificada (abre, fecha, descarta) |
+| `adaptar` | detecta SDD próprio do projeto e ajusta o kit a ele |
 | `agora` / `handoff` | checkpoint da sessão / texto de retomada para sessão nova ou outra IA |
 | `doctor` | saúde do kit: espelhos, estado, lock, versões de ferramentas |
 | `costs` | tokens do Claude Code por dia e modelo, com % de cache |
@@ -127,9 +134,17 @@ Só Python 3.10+ e biblioteca padrão. Sem dependências para manter.
 
 ## Referências
 
-- Pipeline SDD/SSPDD de Thiago Gonçalves Cavalcante ([thiagorjes/SDD](https://github.com/thiagorjes/SDD)),
-  base do fluxo PRD → TechSpec → Tasks, dos Decision Records e do REASONS Canvas
-  ([gszhangwei/open-spdd](https://github.com/gszhangwei/open-spdd)).
-- [GitHub Spec Kit](https://github.com/github/spec-kit) — constitution → specify → plan → tasks → implement.
+Projetos abertos que inspiraram o Alicerce ou que ele usa:
+
+| Projeto | O que tem a ver |
+|---|---|
+| [github/spec-kit](https://github.com/github/spec-kit) | o kit de SDD do GitHub: constitution → specify → plan → tasks → implement |
+| [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) | SDD leve, iterativo, com propostas de mudança sobre specs existentes |
+| [bmad-code-org/BMAD-METHOD](https://github.com/bmad-code-org/BMAD-METHOD) | agentes por papel (analista, PM, arquiteto) e portões humanos entre etapas |
+| [obra/superpowers](https://github.com/obra/superpowers) | metodologia em skills: brainstorm, plano, TDD e revisão |
+| [anthropics/skills](https://github.com/anthropics/skills) | skills oficiais da Anthropic e o formato `SKILL.md` |
+| [agentskills/agentskills](https://github.com/agentskills/agentskills) | o padrão aberto de Agent Skills usado em `.agents/skills/` |
+| [forrestchang/andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) | princípios contra erros típicos de LLM (integração `karpathy-guidelines`) |
+| [blader/humanizer](https://github.com/blader/humanizer) | texto sem marcas de IA (integração `humanizer`) |
 
 Licença MIT.

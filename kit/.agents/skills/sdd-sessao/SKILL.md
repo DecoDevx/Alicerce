@@ -15,6 +15,19 @@ os arquivos em dia, para qualquer sessão (ou outra IA) retomar sem reler a conv
 3. **Checkpoint antes de limpar.** Nunca `/clear` nem sessão nova sem checkpoint.
 4. **Contexto é orçamento.** ≥ 70% (status line vermelha) → checkpoint e sessão limpa, mesmo no meio da etapa.
 
+## Formato do Agora (só o presente)
+```
+## Agora
+- Atualizado: AAAA-MM-DD HH:MM
+- Etapa: <etapa e status em poucas palavras>
+- Próximo passo: <uma ação concreta>
+- Feature ativa: NNN-slug
+- Bloqueios: — | <o que impede>
+- Nota: <só o que não está em nenhum arquivo>
+```
+Até 15 linhas curtas e o limite de caracteres de `.alicerce/config.json` (padrão 1500). Versões, entregas e
+decisões passadas vão para `memory/log.md`. Agora inchado custa tokens em toda sessão nova.
+
 ## Checkpoint (ao fim de etapa, de task, ou com contexto alto)
 ```
 python .agents/bin/alicerce.py agora --etapa "<etapa e status>" --proximo "<ação concreta>" [--feature NNN-slug] [--nota "<o que a próxima sessão precisa saber>"]

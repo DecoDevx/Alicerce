@@ -7,9 +7,14 @@
 gera `.cursor/rules/alicerce.mdc`, `GEMINI.md` e `.github/copilot-instructions.md`. Codex e OpenCode leem
 `AGENTS.md` direto. Editar em `.claude/` é perda de tempo: o próximo sync sobrescreve.
 
-**2. `AGENTS.md` é a porta de entrada universal.** `CLAUDE.md` só importa `AGENTS.md` e as regras, e
-acrescenta o que é específico do Claude Code. Uma IA nova no projeto precisa ler um arquivo para saber
-como trabalhar.
+**2. Cada ferramenta recebe o kit pelo canal que ela sempre lê.** Codex, Cursor, Copilot e Gemini leem `AGENTS.md`.
+O Claude Code lê `.claude/rules/alicerce.md`, gerado pelo `sync`, que é carregado em toda sessão mesmo quando o
+projeto tem o próprio `CLAUDE.md`. O `CLAUDE.md` fica só com o que é do projeto. (Até a 1.1 o kit dependia de
+`@AGENTS.md` no `CLAUDE.md`; num projeto que reescreveu o `CLAUDE.md`, o Claude deixou de ver o kit.)
+
+**2b. O kit se adapta a um SDD que já existe.** `.alicerce/config.json` descreve onde ficam as funcionalidades,
+como se chamam os arquivos e quais comandos fazem cada etapa. Com isso o kit cuida de sessão, estado, segurança e
+verificação sem impor uma segunda estrutura.
 
 **3. Artefatos com frontmatter, validação por máquina.** Cada artefato declara `artefato`, `versao`,
 `status` e `baseado_em`. As regras ficam em `.agents/templates/rules.json` (dados, não código), então
@@ -36,7 +41,8 @@ costuma ser desligado, e aí não protege nada.
 
 | Técnica | Onde |
 |---|---|
-| Contexto sempre carregado pequeno (AGENTS + CLAUDE + 3 regras < 2 mil palavras; teste no CI) | `tests/` |
+| Contexto sempre carregado no Claude ≈ 1.100 palavras (CLAUDE.md curto + `.claude/rules/alicerce.md`; teste no CI) | `tests/` |
+| Regras de artefato só quando a IA mexe em specs (`paths:` em `.claude/rules/alicerce-artefatos.md`) | `sync` |
 | Skills carregadas só quando usadas; descrição curta no índice | Agent Skills |
 | Só a seção "Agora" do estado entra na sessão (hook `SessionStart`, ≤ 15 linhas) | `hooks/session_start.py` |
 | Histórico fora do estado (`memory/log.md`) | `comportamento.md` |
@@ -58,8 +64,9 @@ volátil entra pelo hook, no fim do contexto inicial.
 
 1. **Regras** (`seguranca.md`): o que o agente nunca faz, inclusive obedecer instruções vindas de conteúdo externo.
 2. **Permissões** (`.claude/settings.json`): `deny` para leitura de `.env`, chaves e `secrets/`; `ask` para `git push`.
-3. **Hooks**: `guard_bash` (rm recursivo perigoso, push forçado, `curl | sh`, leitura de `.env`, publicação
+3. **Portão da spec** (`spec_gate`): código sem item de trabalho gera aviso ou bloqueio.
+4. **Hooks**: `guard_bash` (rm recursivo perigoso, push forçado, `curl | sh`, leitura de `.env`, publicação
    de pacote) e `guard_secrets` (chaves de AWS, GitHub, Anthropic, OpenAI, Google, Slack, Stripe, chave privada,
    credencial literal, escrita em `.env`).
-4. **Revisão**: categoria Segurança obrigatória no `sdd-review` e subagente `security`.
-5. **Cadeia de suprimentos**: lockfile de integrações, `ext verify` no CI, `doctor` confere versão mínima do OmniRoute.
+5. **Revisão**: categoria Segurança obrigatória no `sdd-review` e subagente `security`.
+6. **Cadeia de suprimentos**: lockfile de integrações, `ext verify` no CI, `doctor` confere versão mínima do OmniRoute.

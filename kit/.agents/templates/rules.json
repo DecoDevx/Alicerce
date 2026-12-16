@@ -1,40 +1,117 @@
 {
   "_doc": "Regras de validação por tipo de artefato (campo 'artefato' do frontmatter). Usado por 'alicerce validate'.",
   "spec": {
-    "required_sections": ["## 1. Contexto", "## 2. Requisitos Funcionais", "## 3. Requisitos Não-Funcionais", "## 5. Fora do Escopo", "## 6. Questões em Aberto"],
-    "required_ids": ["RF"],
+    "required_sections": [
+      "## 1. Contexto",
+      "## 2. Requisitos Funcionais",
+      "## 3. Requisitos Não-Funcionais",
+      "## 5. Fora do Escopo",
+      "## 6. Questões em Aberto"
+    ],
+    "required_ids": [
+      "RF"
+    ],
     "gherkin_for": "RF",
     "id_heading": "### (RF-\\d{3})"
   },
   "quick": {
-    "required_sections": ["## Problema", "## Mudança", "## Verificação", "## Fora do Escopo"],
-    "required_ids": ["RF"],
+    "required_sections": [
+      "## Problema",
+      "## Mudança",
+      "## Verificação",
+      "## Fora do Escopo"
+    ],
+    "required_ids": [
+      "RF"
+    ],
     "gherkin_for": "RF",
     "id_heading": null
   },
   "plan": {
-    "required_sections": ["## 1. Visão Técnica", "## 2. Decisões", "## 3. Modelo de Dados", "## 4. Contratos", "## 5. Arquitetura", "## 6. Normas aplicáveis", "## 7. Testes", "## 8. Segurança e Observabilidade", "## 9. Rastreabilidade"],
-    "required_ids": ["RF"]
+    "required_sections": [
+      "## 1. Visão Técnica",
+      "## 2. Decisões",
+      "## 3. Modelo de Dados",
+      "## 4. Contratos",
+      "## 5. Arquitetura",
+      "## 6. Normas aplicáveis",
+      "## 7. Testes",
+      "## 8. Segurança e Observabilidade",
+      "## 9. Rastreabilidade"
+    ],
+    "required_ids": [
+      "RF"
+    ]
   },
   "tasks": {
-    "required_sections": ["## Resumo", "## Tasks"],
-    "required_ids": ["T", "RF"],
-    "task_fields": ["**RF:**", "**Critérios de aceite:**", "**Status:**"]
+    "required_sections": [
+      "## Resumo",
+      "## Tasks"
+    ],
+    "required_ids": [
+      "T",
+      "RF"
+    ],
+    "entries": {
+      "prefix": "T",
+      "fields": [
+        "**RF:**",
+        "**Critérios de aceite:**",
+        "**Status:**"
+      ]
+    }
   },
   "canvas": {
-    "required_sections": ["## R — Requisitos", "## E — Entidades", "## A — Abordagem", "## S — Estrutura", "## O — Operações", "## N — Normas", "## S — Salvaguardas"]
+    "required_sections": [
+      "## R — Requisitos",
+      "## E — Entidades",
+      "## A — Abordagem",
+      "## S — Estrutura",
+      "## O — Operações",
+      "## N — Normas",
+      "## S — Salvaguardas"
+    ]
   },
   "review": {
-    "required_sections": ["## Critérios de Aceite", "## Segurança", "## Conformidade com a Spec", "## Resultado"],
-    "result_values": ["APROVADO COM RESSALVAS", "APROVADO", "REPROVADO"]
+    "required_sections": [
+      "## Critérios de Aceite",
+      "## Segurança",
+      "## Conformidade com a Spec",
+      "## Resultado"
+    ],
+    "result_values": [
+      "APROVADO COM RESSALVAS",
+      "APROVADO",
+      "REPROVADO"
+    ]
   },
   "decision": {
-    "required_sections": ["## Contexto", "## Decisão", "## Consequências"]
+    "required_sections": [
+      "## Contexto",
+      "## Decisão",
+      "## Consequências"
+    ]
   },
   "migration": {
-    "required_sections": ["## 2. Estratégia", "## 3. Mapeamento legado → novo", "## 4. Testes de paridade"]
+    "required_sections": [
+      "## 2. Estratégia",
+      "## 3. Mapeamento legado → novo",
+      "## 4. Testes de paridade"
+    ]
   },
   "deviations": {
     "required_sections": []
+  },
+  "mudancas": {
+    "required_sections": [],
+    "entries": {
+      "prefix": "M",
+      "optional": true,
+      "fields": [
+        "**Pedido:**",
+        "**Critério:**",
+        "**Status:**"
+      ]
+    }
   }
 }
