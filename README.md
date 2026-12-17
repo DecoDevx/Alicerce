@@ -120,6 +120,7 @@ estão resumidos em `rules/principios.md`, então o kit continua funcionando sem
 | `log` | registra etapa em `memory/log.md` |
 | `check` | verificação única: specs, rastreio, integrações, lint e testes do projeto |
 | `ci` | o check no GitHub + portão do PR |
+| `mapa` | inventário do código em `docs/CODEBASE_MAP.md` (sem plugin) |
 | `githooks` | liga os hooks do git (pre-commit, commit-msg, pre-push) |
 | `mudanca` | ajuste pequeno numa feature já especificada (abre, fecha, descarta) |
 | `adaptar` | detecta SDD próprio do projeto e ajusta o kit a ele |

@@ -15,7 +15,9 @@ nem guidelines (aponte para os do projeto em `memory/constitution.md`), e pule a
 ## Fase 1 — Mapa do código (silenciosa)
 1. Se `docs/CODEBASE_MAP.md` existe e é recente, use-o.
 2. Senão, no Claude Code com o plugin **cartographer**: rode `/cartographer`. Ele gera `docs/CODEBASE_MAP.md`.
-3. Sem cartographer: delegue ao subagente `explorer` (ou faça você) e gere `docs/CODEBASE_MAP.md` com:
+3. Sem cartographer (sessões na nuvem, outras IAs): rode `python .agents/bin/alicerce.py mapa`. Ele grava o
+   inventário (pastas, linguagens, manifestos, scripts, entradas, testes, maiores arquivos) sem gastar tokens.
+   Depois, com o subagente `explorer`, preencha as seções que o inventário não sabe:
    visão geral (diagrama Mermaid), estrutura de pastas com propósito, pontos de entrada, módulos e
    dependências entre eles, fluxos principais, onde mexer para cada tipo de mudança, stack detectada.
    Leia manifestos (package.json, pyproject, pom, go.mod, Dockerfile, CI) antes de abrir código-fonte.

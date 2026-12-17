@@ -653,6 +653,26 @@ class TestV13(Base):
         self.assertNotIn("alicerce check", out)
 
 
+class TestMapa(Base):
+    def test_mapa_creates_and_preserves_manual_text(self):
+        p = self.init()
+        (p / "src").mkdir()
+        (p / "src/index.js").write_text("a\nb\nc\n")
+        (p / "src/util.test.js").write_text("t\n")
+        cli("mapa", cwd=p)
+        m = (p / "docs/CODEBASE_MAP.md").read_text(encoding="utf-8")
+        self.assertIn("| `src` | 2 | 4 |", m)
+        self.assertIn("- `src/index.js`", m)
+        m = m.replace("_(o que o sistema faz e como as partes se ligam — preencher pela IA, com diagrama Mermaid)_", "Loja online.")
+        (p / "docs/CODEBASE_MAP.md").write_text(m, encoding="utf-8")
+        (p / "src/novo.js").write_text("x\n")
+        cli("mapa", cwd=p)
+        m = (p / "docs/CODEBASE_MAP.md").read_text(encoding="utf-8")
+        self.assertIn("Loja online.", m)
+        self.assertIn("| `src` | 3 | 5 |", m)
+        self.assertEqual(m.count(alicerce.MAPA_START), 1)
+
+
 class TestCosts(Base):
     def test_costs(self):
         p = self.init()

@@ -19,6 +19,7 @@ Comandos:
   adaptar   detecta um SDD próprio do projeto e ajusta o kit a ele (.alicerce/config.json)
   check     verificação única: specs, rastreio, integridade e os testes/lint do próprio projeto
   ci        o check no GitHub Actions + portão do PR (código sem item de trabalho)
+  mapa      gera/atualiza docs/CODEBASE_MAP.md a partir do código (sem plugin)
   githooks  instala os hooks do git (pre-commit, commit-msg, pre-push) para quem não usa IA também
   handoff   gera o texto de retomada para uma sessão nova (qualquer IA)
   doctor    diagnóstico de saúde do kit no projeto
@@ -42,7 +43,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -1093,6 +1094,103 @@ def cmd_githook(args) -> int:
             print(out + "\nalicerce pre-push: check falhou (para pular uma vez: ALICERCE_SKIP=1 git push)",
                   file=sys.stderr)
         return code
+    return 0
+
+
+MAPA_START = "<!-- alicerce:mapa:start -->"
+MAPA_END = "<!-- alicerce:mapa:end -->"
+MAPA_SKIP = SKIP_DIRS | {".agents", ".claude", ".alicerce", ".githooks", ".cursor", "coverage", "__pycache__",
+                         ".next", ".turbo", "target", "out", ".idea", ".vscode"}
+MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
+             "composer.json", "Gemfile", "Dockerfile", "docker-compose.yml", "wrangler.toml", "vite.config.js",
+             "tsconfig.json", "Makefile")
+ENTRY_NAMES = re.compile(r"^(index|main|app|server|cli|worker)\.(html|js|mjs|cjs|ts|tsx|jsx|py|go|rs)$")
+CODE_EXT = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs", ".java", ".kt", ".cs", ".php", ".rb",
+            ".html", ".css", ".scss", ".vue", ".svelte", ".sql", ".sh", ".ps1", ".bat", ".cmd", ".swift", ".c", ".cpp", ".h"}
+
+
+def scan_code(root: Path) -> list[tuple[str, int]]:
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if d not in MAPA_SKIP and not d.startswith(".git"))
+        for fn in filenames:
+            p = Path(dirpath) / fn
+            if p.suffix.lower() not in CODE_EXT and fn not in MANIFESTS:
+                continue
+            try:
+                if p.stat().st_size > 2_000_000:
+                    continue
+                n = sum(1 for _ in p.open("rb"))
+            except OSError:
+                continue
+            out.append((p.relative_to(root).as_posix(), n))
+    return out
+
+
+def render_mapa(root: Path) -> str:
+    files = scan_code(root)
+    by_dir: dict[str, list] = {}
+    for rel, n in files:
+        parts = rel.split("/")
+        key = "/".join(parts[:2]) if len(parts) > 2 else (parts[0] if len(parts) > 1 else ".")
+        by_dir.setdefault(key, []).append((rel, n))
+    exts: dict[str, int] = {}
+    for rel, n in files:
+        e = Path(rel).suffix.lower() or Path(rel).name
+        exts[e] = exts.get(e, 0) + n
+    total = f"{sum(n for _, n in files):,}".replace(",", ".")
+    lines = [MAPA_START, f"_Gerado por `alicerce mapa` em {today()} · {len(files)} arquivos · "
+             f"{total} linhas. Esta parte é refeita a cada execução; escreva fora dela._",
+             "", "### Linguagens (linhas)",
+             ", ".join(f"`{e}` " + f"{n:,}".replace(",", ".") for e, n in sorted(exts.items(), key=lambda x: -x[1])[:10]),
+             "", "### Pastas", "| Pasta | Arquivos | Linhas | Exemplos |", "|---|---|---|---|"]
+    for key in sorted(by_dir, key=lambda k: -sum(n for _, n in by_dir[k]))[:40]:
+        items = by_dir[key]
+        ex = ", ".join(f"`{Path(r).name}`" for r, _ in sorted(items, key=lambda x: -x[1])[:3])
+        total = f"{sum(n for _, n in items):,}".replace(",", ".")
+        lines.append(f"| `{key}` | {len(items)} | {total} | {ex} |")
+    manis = [r for r, _ in files if Path(r).name in MANIFESTS]
+    if manis:
+        lines += ["", "### Manifestos e configuração", *[f"- `{m}`" for m in manis[:25]]]
+    pk = root / "package.json"
+    if pk.is_file():
+        try:
+            scripts = json.loads(read(pk)).get("scripts") or {}
+            if scripts:
+                lines += ["", "### Scripts (package.json da raiz)", *[f"- `{k}`: `{v[:90]}`" for k, v in list(scripts.items())[:20]]]
+        except ValueError:
+            pass
+    entries = [r for r, _ in files if ENTRY_NAMES.match(Path(r).name) and r.count("/") <= 3]
+    if entries:
+        lines += ["", "### Pontos de entrada prováveis", *[f"- `{e}`" for e in entries[:15]]]
+    tests = sorted({r.split("/")[0] + ("/" + r.split("/")[1] if r.count("/") > 1 else "")
+                    for r, _ in files if re.search(r"(^|/)(tests?|testes|e2e|__tests__|spec)(/|$)|\.(test|spec)\.", r, re.I)})
+    if tests:
+        lines += ["", "### Onde ficam os testes", *[f"- `{t}`" for t in tests[:12]]]
+    big = sorted(files, key=lambda x: -x[1])[:10]
+    lines += ["", "### Maiores arquivos (candidatos a quebrar)", *[f"- `{r}` — {n} linhas" for r, n in big], MAPA_END]
+    return "\n".join(lines)
+
+
+def cmd_mapa(args) -> int:
+    root = find_root()
+    path = root / "docs/CODEBASE_MAP.md"
+    block = render_mapa(root)
+    if path.is_file():
+        text = read(path)
+        if MAPA_START in text and MAPA_END in text:
+            text = replace_block(text, MAPA_START, MAPA_END, block.split("\n", 1)[1].rsplit("\n", 1)[0])
+        else:
+            text = text.rstrip() + "\n\n## Inventário automático\n" + block + "\n"
+    else:
+        text = (f"# Mapa do código — {root.name}\n\n"
+                "## Visão geral\n_(o que o sistema faz e como as partes se ligam — preencher pela IA, com diagrama Mermaid)_\n\n"
+                "## Onde mexer\n| Quero mudar… | Arquivo/pasta |\n|---|---|\n\n"
+                "## Fluxos principais\n_(caminho de uma requisição/ação do começo ao fim)_\n\n"
+                "## Inventário automático\n" + block + "\n")
+    write(path, text)
+    print("docs/CODEBASE_MAP.md — inventário atualizado"
+          + ("" if "_(o que o sistema faz" not in text else "; preencha Visão geral, Onde mexer e Fluxos"))
     return 0
 
 
@@ -2262,6 +2360,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("ci", help="check no CI + portão do PR")
     s.add_argument("--base", help="ref base do PR (padrão: origin/$GITHUB_BASE_REF)")
     s.set_defaults(fn=cmd_ci)
+
+    s = sub.add_parser("mapa", help="gera/atualiza docs/CODEBASE_MAP.md")
+    s.set_defaults(fn=cmd_mapa)
 
     s = sub.add_parser("githooks", help="instala os hooks do git deste projeto")
     s.add_argument("--remover", action="store_true")

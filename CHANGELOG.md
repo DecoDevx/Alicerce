@@ -2,6 +2,12 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.1] — 2026-12-17
+### Adicionado
+- `alicerce mapa`: inventário do código em `docs/CODEBASE_MAP.md` (pastas, linguagens, manifestos, scripts,
+  entradas, testes, maiores arquivos) sem plugin e sem gastar tokens. É o caminho do `sdd-onboard` quando o
+  cartographer não está disponível (sessões na nuvem, outras IAs). O texto escrito fora do bloco gerado é preservado.
+
 ## [1.3.0] — 2026-12-16
 O kit passa a agir no projeto inteiro, dentro e fora da IA.
 ### Adicionado
