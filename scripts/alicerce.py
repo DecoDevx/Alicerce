@@ -43,7 +43,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.3.2"
+__version__ = "1.3.3"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -942,7 +942,7 @@ def cmd_check(args) -> int:
     cache = root / ".alicerce/cache/ultimo-check.json"
     dump_json(cache, {"quando": dt.datetime.now().isoformat(timespec="seconds"), "nivel": nivel,
                       "ok": not failed, "arvore": tree_state(root), "falhas": [r[0] for r in failed]})
-    skipped = [r[0] for r in results if r[1] == "pulado" and r[0] in ("lint", "testes")]
+    skipped = [r[0] for r in results if r[1] == "pulado" and r[0] in ("lint", "testes") and "sem comando" not in r[2]]
     if failed:
         print(f"\nNÃO PRONTO: {len(failed)} falha(s)")
     elif skipped:

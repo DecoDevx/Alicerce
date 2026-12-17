@@ -2,6 +2,12 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.3] — 2026-12-17
+### Alterado
+- `sdd.yml`: `actions/checkout` fixado por commit, `persist-credentials: false`, `timeout-minutes: 10` e o Python do
+  runner (sem `setup-python`), para passar em políticas de segurança de workflow.
+- `check`: projeto sem comando de lint não aparece como "pronto em parte".
+
 ## [1.3.2] — 2026-12-17
 ### Corrigido
 - Portões (IA e PR) tratavam `.cursor/` e `.githooks/` gerados pelo kit como código.

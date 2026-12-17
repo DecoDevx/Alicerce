@@ -1,5 +1,6 @@
 # Gate SDD do kit Alicerce. Toda a lógica fica em `alicerce ci`, que lê .alicerce/config.json:
 # specs válidas e rastreáveis, integrações íntegras e o portão do PR (código sem item de trabalho).
+# Ação fixada por commit e sem credencial persistida; usa o Python que já vem no runner.
 name: SDD
 
 on:
@@ -11,12 +12,11 @@ permissions:
 jobs:
   sdd:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+          persist-credentials: false
       - name: Alicerce
-        run: python .agents/bin/alicerce.py ci
+        run: python3 .agents/bin/alicerce.py ci
