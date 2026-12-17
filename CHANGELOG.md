@@ -2,6 +2,11 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.4] — 2026-12-17
+### Alterado
+- Portão do PR mostra quais arquivos de código mudaram e o comando para registrar a mudança.
+- Manutenção: pastas do kit fora de publicações estáticas (aprendido no App do André, onde `.githooks/` iria para o Pages).
+
 ## [1.3.3] — 2026-12-17
 ### Alterado
 - `sdd.yml`: `actions/checkout` fixado por commit, `persist-credentials: false`, `timeout-minutes: 10` e o Python do

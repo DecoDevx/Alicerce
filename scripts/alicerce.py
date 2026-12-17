@@ -43,7 +43,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.3.3"
+__version__ = "1.3.4"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -980,8 +980,9 @@ def cmd_ci(args) -> int:
         touched_specs = [f for f in files if f.startswith(specs_base + "/")]
         mode = (cfg.get("ci") or {}).get("portao_pr", "aviso")
         if code and not touched_specs and mode != "desligado":
-            msg = (f"{len(code)} arquivo(s) de código mudaram sem nenhuma mudança em {specs_base}/ "
-                   "(task, quick ou mudança). Registre o item de trabalho no mesmo PR.")
+            amostra = ", ".join(code[:5]) + (" …" if len(code) > 5 else "")
+            msg = (f"{len(code)} arquivo(s) de código mudaram sem nenhuma mudança em {specs_base}/ ({amostra}). "
+                   "Registre o item de trabalho no mesmo PR: alicerce mudanca <feature> \"<pedido>\" (ou task/quick).")
             results.append(("portão do PR", "falhou" if mode == "bloqueio" else "aviso", msg))
         else:
             results.append(("portão do PR", "ok", f"{len(code)} arquivo(s) de código, {len(touched_specs)} de specs"))

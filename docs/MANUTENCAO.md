@@ -63,6 +63,10 @@ Arquivo do projeto (o update nunca sobrescreve). Chaves principais:
 
 Depois de editar: `alicerce sync`.
 
+## Projeto publicado como site estático
+Pastas do kit não devem ir para a publicação: `.agents/`, `.alicerce/`, `.claude/`, `.githooks/`, `memory/`,
+`specs/`. Se o deploy copia a raiz do repositório (Pages, Netlify, S3), coloque-as na lista de exclusão dele.
+
 ## Criar uma skill
 
 1. `kit/.agents/skills/<nome>/SKILL.md` com frontmatter:
