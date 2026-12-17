@@ -43,7 +43,7 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 SCRIPT = Path(__file__).resolve()
 KIT_IN_REPO = SCRIPT.parent.parent / "kit"
@@ -962,7 +962,7 @@ def changed_files(root: Path, base: str) -> list[str]:
 
 def is_free(rel: str, cfg: dict) -> bool:
     free = ["specs/**", "docs/**", "memory/**", ".agents/**", ".claude/**", ".alicerce/**", ".github/**",
-            ".vscode/**", "*.md", "*.txt", ".gitignore", ".gitattributes", ".githooks/**"]
+            ".vscode/**", ".cursor/**", "*.md", "*.mdc", "*.txt", ".gitignore", ".gitattributes", ".githooks/**"]
     free += list((cfg.get("portao") or {}).get("livres") or [])
     return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(Path(rel).name, g) for g in free)
 

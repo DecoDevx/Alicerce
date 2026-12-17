@@ -19,7 +19,8 @@ from pathlib import Path
 from _estado import active_feature, agora_lines, emit, feature_folder, load_config, project_root, read_event
 
 ALWAYS_FREE = ["specs/**", "docs/**", "memory/**", ".agents/**", ".claude/**", ".alicerce/**", ".github/**",
-               ".vscode/**", "*.md", "*.txt", ".gitignore", ".gitattributes"]
+               ".vscode/**", ".cursor/**", ".githooks/**", "*.md", "*.mdc", "*.txt",
+               ".gitignore", ".gitattributes"]
 
 
 def status_of(block: str) -> str:

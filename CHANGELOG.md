@@ -2,6 +2,10 @@
 
 Formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/), versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.2] — 2026-12-17
+### Corrigido
+- Portões (IA e PR) tratavam `.cursor/` e `.githooks/` gerados pelo kit como código.
+
 ## [1.3.1] — 2026-12-17
 ### Adicionado
 - `alicerce mapa`: inventário do código em `docs/CODEBASE_MAP.md` (pastas, linguagens, manifestos, scripts,
